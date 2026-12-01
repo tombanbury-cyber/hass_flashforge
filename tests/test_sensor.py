@@ -11,6 +11,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from custom_components.flashforge.const import MAX_FAILED_UPDATES
 
 from . import init_integration
+from .const_response import MACHINE_INFO, TEMP_DUAL_EXTRUDER
 
 SENSORS = (
     {
@@ -45,7 +46,7 @@ SENSORS = (
     },
     {
         "entity_id": "sensor.adventurer4_job_percentage",
-        "state": "11",
+        "state": "11.0",
         "name": "Adventurer4 Job Percentage",
         "unique_id": "SNADVA1234567_job_percentage",
     },
@@ -133,3 +134,53 @@ async def test_sensor_update_error2(
     for expected in SENSORS:
         state = hass.states.get(expected["entity_id"])
         assert state.state == STATE_UNAVAILABLE
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("enable_custom_integrations")
+@pytest.mark.parametrize(
+    ("tool_count", "expected", "missing"),
+    [
+        # Dual extruder printers get one sensor pair per extruder.
+        (
+            "2",
+            {
+                "sensor.adventurer4_extruder0_current": "210.0",
+                "sensor.adventurer4_extruder1_current": "33.0",
+            },
+            ["sensor.adventurer4_extruder_current"],
+        ),
+        # Single extruder printers that also report T1 (Adventurer 5M)
+        # only get the extruder in "Tool Count".
+        (
+            "1",
+            {"sensor.adventurer4_extruder_current": "210.0"},
+            [
+                "sensor.adventurer4_extruder0_current",
+                "sensor.adventurer4_extruder1_current",
+            ],
+        ),
+    ],
+)
+async def test_extruder_sensors(
+    hass: HomeAssistant,
+    mock_printer_network: MagicMock,
+    tool_count: str,
+    expected: dict[str, str],
+    missing: list[str],
+) -> None:
+    """Test one temperature sensor pair per extruder in Tool Count."""
+    mock_printer_network.sendInfoRequest.return_value = MACHINE_INFO.replace(
+        "Tool Count: 1", f"Tool Count: {tool_count}"
+    )
+    mock_printer_network.sendTempRequest.side_effect = None
+    mock_printer_network.sendTempRequest.return_value = TEMP_DUAL_EXTRUDER
+
+    await init_integration(hass)
+
+    for entity_id, value in expected.items():
+        state = hass.states.get(entity_id)
+        assert state is not None, entity_id
+        assert state.state == value
+    for entity_id in missing:
+        assert hass.states.get(entity_id) is None, entity_id
