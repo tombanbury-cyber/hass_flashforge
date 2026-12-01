@@ -5,6 +5,14 @@ DEFAULT_NAME = "FlashForge"
 DEFAULT_PORT = 8899
 
 CONF_SERIAL_NUMBER = "serial_number"
+CONF_CHECK_CODE = "check_code"
+CONF_PROTOCOL = "protocol"
+
+# Older printers use the TCP G-code protocol on port 8899. Newer printers
+# (Adventurer 5M, 5M Pro, AD5X) also have an HTTP API on port 8898.
+PROTOCOL_LEGACY = "legacy"
+PROTOCOL_HTTP = "http"
+HTTP_PORT = 8898
 
 SCAN_INTERVAL = 30
 # The file list rarely changes, so only fetch it every few minutes

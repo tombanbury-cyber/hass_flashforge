@@ -3,10 +3,9 @@
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import voluptuous as vol
-from ffpp.Printer import Printer
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import CONF_IP_ADDRESS, CONF_PORT, Platform
 from homeassistant.core import (
@@ -16,16 +15,23 @@ from homeassistant.core import (
     SupportsResponse,
 )
 from homeassistant.exceptions import (
+    ConfigEntryAuthFailed,
     ConfigEntryNotReady,
     HomeAssistantError,
     ServiceValidationError,
 )
 from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.service import async_extract_config_entry_ids
 
+from .api import FlashForgeAuthError
 from .const import (
     ATTR_FILE_NAME,
+    CONF_CHECK_CODE,
+    CONF_PROTOCOL,
+    CONF_SERIAL_NUMBER,
     DOMAIN,
+    PROTOCOL_HTTP,
     SERVICE_ABORT,
     SERVICE_CONTINUE_PRINT,
     SERVICE_GET_FILE_NAMES,
@@ -33,11 +39,15 @@ from .const import (
     SERVICE_PRINT_FILE,
 )
 from .data_update_coordinator import (
+    UPDATE_ERRORS,
     FlashForgeConfigEntry,
     FlashForgeDataUpdateCoordinator,
 )
+from .printer import STATUS_READY, FlashForgeBackend, HttpBackend, LegacyBackend
 
 if TYPE_CHECKING:
+    from collections.abc import Coroutine
+
     from homeassistant.helpers.typing import ConfigType
 
 PLATFORMS = [
@@ -69,47 +79,28 @@ async def async_setup(hass: HomeAssistant, _config: ConfigType) -> bool:
 
     async def pause(call: ServiceCall) -> None:
         for coordinator in await _async_get_coordinators(hass, call):
-            printer = coordinator.printer
-            await printer.connect()
-            pr = await printer.network.sendPauseRequest()
-            _LOGGER.debug("%s pauseRequest: %s", coordinator.name, pr)
-            await coordinator.async_request_refresh()
+            await _async_run(coordinator, coordinator.backend.async_pause())
 
     async def continue_print(call: ServiceCall) -> None:
         for coordinator in await _async_get_coordinators(hass, call):
-            printer = coordinator.printer
-            await printer.connect()
-            pr = await printer.network.sendContinueRequest()
-            _LOGGER.debug("%s ContinueRequest: %s", coordinator.name, pr)
-            await coordinator.async_request_refresh()
+            await _async_run(coordinator, coordinator.backend.async_resume())
 
     async def abort(call: ServiceCall) -> None:
         for coordinator in await _async_get_coordinators(hass, call):
-            printer = coordinator.printer
-            await printer.connect()
-            pr = await printer.network.sendAbortRequest()
-            _LOGGER.debug("%s AbortRequest: %s", coordinator.name, pr)
-            await coordinator.async_request_refresh()
+            await _async_run(coordinator, coordinator.backend.async_cancel())
 
     async def print_file(call: ServiceCall) -> None:
         coordinator = await _async_get_single_coordinator(hass, call)
-        printer = coordinator.printer
-        filename = call.data[ATTR_FILE_NAME]
-        await printer.connect()
-        if printer.machine_status != "READY":
-            msg = f"{coordinator.config_entry.title} is not ready to print"
-            raise HomeAssistantError(msg)
-        pr = await printer.network.sendPrintRequest(file=filename)
-        _LOGGER.debug("%s print_file: %s", coordinator.name, pr)
-        await coordinator.async_request_refresh()
+        await async_print_file(coordinator, call.data[ATTR_FILE_NAME])
 
     async def get_file_names(call: ServiceCall) -> ServiceResponse:
         coordinator = await _async_get_single_coordinator(hass, call)
-        printer = coordinator.printer
-        await printer.connect()
-        files_list = await printer.network.sendGetFileNames()
-        _LOGGER.debug("%s FileNames: %s", coordinator.name, files_list)
-        files = [f.removeprefix("/data/") for f in files_list or []]
+        try:
+            files = await coordinator.backend.async_get_files()
+        except UPDATE_ERRORS as err:
+            msg = f"Could not read the files on {coordinator.config_entry.title}: {err}"
+            raise HomeAssistantError(msg) from err
+        _LOGGER.debug("%s FileNames: %s", coordinator.name, files)
         return {"files": files}
 
     hass.services.async_register(DOMAIN, SERVICE_PAUSE, pause, BASE_SERVICE_SCHEMA)
@@ -128,6 +119,32 @@ async def async_setup(hass: HomeAssistant, _config: ConfigType) -> bool:
         supports_response=SupportsResponse.ONLY,
     )
     return True
+
+
+async def _async_run(
+    coordinator: FlashForgeDataUpdateCoordinator, command: Coroutine[Any, Any, None]
+) -> None:
+    """Send a command to a printer and refresh its state afterwards."""
+    try:
+        await command
+    except UPDATE_ERRORS as err:
+        msg = f"{coordinator.config_entry.title} did not accept the command: {err}"
+        raise HomeAssistantError(msg) from err
+    await coordinator.async_request_refresh()
+
+
+async def async_print_file(
+    coordinator: FlashForgeDataUpdateCoordinator, file_name: str
+) -> None:
+    """Start a print, after checking the printer is ready for one."""
+    status = coordinator.data.status
+    if status != STATUS_READY:
+        msg = f"{coordinator.config_entry.title} is not ready to print ({status})"
+        if coordinator.backend.supports_clear_platform:
+            msg += ", clear the build plate first if a print has just finished"
+        raise HomeAssistantError(msg)
+    await _async_run(coordinator, coordinator.backend.async_print_file(file_name))
+    coordinator.invalidate_file_list()
 
 
 async def _async_get_coordinators(
@@ -183,12 +200,13 @@ async def _async_get_single_coordinator(
 
 async def async_setup_entry(hass: HomeAssistant, entry: FlashForgeConfigEntry) -> bool:
     """Set up Flashforge from a config entry."""
-    printer = Printer(entry.data[CONF_IP_ADDRESS], port=entry.data[CONF_PORT])
-    _LOGGER.debug("FlashForge printer setup")
-    coordinator = FlashForgeDataUpdateCoordinator(hass, printer, entry)
+    backend = _create_backend(hass, entry)
+    coordinator = FlashForgeDataUpdateCoordinator(hass, backend, entry)
     try:
         await coordinator.async_config_entry_first_refresh()
-    except (TimeoutError, ConnectionError) as err:
+    except FlashForgeAuthError as err:
+        raise ConfigEntryAuthFailed(err) from err
+    except UPDATE_ERRORS as err:
         _LOGGER.debug("Printer not responding: %s", err)
         raise ConfigEntryNotReady(err) from err
 
@@ -198,6 +216,20 @@ async def async_setup_entry(hass: HomeAssistant, entry: FlashForgeConfigEntry) -
 
     await coordinator.async_request_refresh()
     return True
+
+
+def _create_backend(
+    hass: HomeAssistant, entry: FlashForgeConfigEntry
+) -> FlashForgeBackend:
+    """Create the backend for the protocol this printer was set up with."""
+    if entry.data.get(CONF_PROTOCOL) == PROTOCOL_HTTP:
+        return HttpBackend(
+            async_get_clientsession(hass),
+            entry.data[CONF_IP_ADDRESS],
+            entry.data[CONF_SERIAL_NUMBER],
+            entry.data[CONF_CHECK_CODE],
+        )
+    return LegacyBackend(entry.data[CONF_IP_ADDRESS], entry.data[CONF_PORT])
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: FlashForgeConfigEntry) -> bool:

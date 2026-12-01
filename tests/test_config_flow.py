@@ -9,7 +9,12 @@ from homeassistant.const import CONF_IP_ADDRESS, CONF_PORT, CONF_SOURCE
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 
-from custom_components.flashforge.const import CONF_SERIAL_NUMBER, DOMAIN
+from custom_components.flashforge.const import (
+    CONF_PROTOCOL,
+    CONF_SERIAL_NUMBER,
+    DOMAIN,
+    PROTOCOL_LEGACY,
+)
 
 from . import get_schema_default, get_schema_suggested, init_integration
 
@@ -39,6 +44,7 @@ async def test_user_flow(
     assert result["data"][CONF_IP_ADDRESS] == "127.0.0.1"
     assert result["data"][CONF_PORT] == 8899
     assert result["data"][CONF_SERIAL_NUMBER] == "SNADVA1234567"
+    assert result["data"][CONF_PROTOCOL] == PROTOCOL_LEGACY
     assert result["title"] == "Adventurer4"
     assert result["type"] == FlowResultType.CREATE_ENTRY
     entries = hass.config_entries.async_entries(DOMAIN)

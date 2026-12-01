@@ -7,11 +7,12 @@ import time
 from datetime import timedelta
 from typing import TYPE_CHECKING
 
-from ffpp.Printer import ConnectionStatus, Printer
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
+from .api import FlashForgeApiError, FlashForgeAuthError
 from .const import (
     DEFAULT_NAME,
     DOMAIN,
@@ -19,6 +20,7 @@ from .const import (
     MAX_FAILED_UPDATES,
     SCAN_INTERVAL,
 )
+from .printer import FlashForgeBackend, PrinterState
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -27,14 +29,20 @@ _LOGGER = logging.getLogger(__name__)
 
 type FlashForgeConfigEntry = ConfigEntry[FlashForgeDataUpdateCoordinator]
 
+# Errors that mean the printer could not be reached or did not cooperate.
+UPDATE_ERRORS = (TimeoutError, ConnectionError, FlashForgeApiError)
 
-class FlashForgeDataUpdateCoordinator(DataUpdateCoordinator):
-    """Class to manage fetching FlashForgeprinter data."""
+
+class FlashForgeDataUpdateCoordinator(DataUpdateCoordinator[PrinterState]):
+    """Class to manage fetching FlashForge printer data."""
 
     config_entry: FlashForgeConfigEntry
 
     def __init__(
-        self, hass: HomeAssistant, printer: Printer, config_entry: ConfigEntry
+        self,
+        hass: HomeAssistant,
+        backend: FlashForgeBackend,
+        config_entry: ConfigEntry,
     ) -> None:
         """Initialize."""
         super().__init__(
@@ -45,11 +53,8 @@ class FlashForgeDataUpdateCoordinator(DataUpdateCoordinator):
             update_interval=timedelta(seconds=SCAN_INTERVAL),
             update_method=self.async_update_data,
         )
-        self.printer = printer
-        self.data = {
-            "status": None,
-            "files": [],
-        }
+        self.backend = backend
+        self.data = PrinterState()
         self.failedupdates = 0
         self._files: list[str] = []
         self._files_fetched_at: float | None = None
@@ -70,16 +75,16 @@ class FlashForgeDataUpdateCoordinator(DataUpdateCoordinator):
             return True
         return time.monotonic() - self._files_fetched_at >= FILE_LIST_INTERVAL
 
-    async def async_update_data(self) -> dict[str, list[str] | str | None]:
+    async def async_update_data(self) -> PrinterState:
         """Update data via API."""
         try:
-            await self.printer.update()
-            status = self.printer.machine_status
-            if self._file_list_is_stale(status):
-                files = await self.printer.network.sendGetFileNames()
-                self._files = [f.removeprefix("/data/") for f in files or []]
+            state = await self.backend.async_get_state()
+            if self._file_list_is_stale(state.status):
+                self._files = await self.backend.async_get_files()
                 self._files_fetched_at = time.monotonic()
-        except (TimeoutError, ConnectionError) as err:
+        except FlashForgeAuthError as err:
+            raise ConfigEntryAuthFailed(err) from err
+        except UPDATE_ERRORS as err:
             self.failedupdates += 1
             if self.failedupdates >= MAX_FAILED_UPDATES:
                 self.failedupdates = 0
@@ -87,32 +92,25 @@ class FlashForgeDataUpdateCoordinator(DataUpdateCoordinator):
             return await self.async_update_data()
 
         self.failedupdates = 0
-        self._last_status = status
-
-        return {"status": status, "files": self._files}
+        self._last_status = state.status
+        state.files = self._files
+        return state
 
     async def async_config_entry_first_refresh(self) -> None:
         """Connect to printer and update with machine info."""
-        self.printer.connected = ConnectionStatus.DISCONNECTED
-        await self.printer.connect()
-
+        await self.backend.async_connect()
         return await super().async_config_entry_first_refresh()
 
     @property
     def device_info(self) -> DeviceInfo:
         """Device info."""
-        model = self.printer.machine_type
-        name = self.printer.machine_name or self.config_entry.title
-        firmware = self.printer.firmware
-        sn = self.printer.serial
-        mac = self.printer.mac_address
-
+        info = self.backend.info
         return DeviceInfo(
             identifiers={(DOMAIN, self.base_unique_id)},
             manufacturer="FlashForge",
-            model=model,
-            name=name,
-            sw_version=firmware,
-            serial_number=sn,
-            hw_version=mac,
+            model=info.model,
+            name=info.name or self.config_entry.title,
+            sw_version=info.firmware,
+            serial_number=info.serial,
+            hw_version=info.mac_address,
         )

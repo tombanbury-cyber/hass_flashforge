@@ -10,7 +10,9 @@ from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN, Platform
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry
 
+from . import async_print_file
 from .const import DOMAIN
+from .data_update_coordinator import UPDATE_ERRORS
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -27,46 +29,50 @@ _LOGGER = logging.getLogger(__name__)
 
 
 async def async_setup_entry(
-    hass: HomeAssistant,
+    hass: HomeAssistant,  # noqa: ARG001
     config_entry: FlashForgeConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up the Printer Button platform."""
     coordinator = config_entry.runtime_data
 
-    printer_network = coordinator.printer.network
-    async_add_entities(
-        [
+    backend = coordinator.backend
+    buttons: list[PrinterButton] = [
+        PrinterButton(
+            name="abort",
+            icon="mdi:stop",
+            coordinator=coordinator,
+            action=backend.async_cancel,
+        ),
+        PrinterButton(
+            name="continue",
+            icon="mdi:play",
+            coordinator=coordinator,
+            action=backend.async_resume,
+        ),
+        PrinterButton(
+            name="pause",
+            icon="mdi:pause",
+            coordinator=coordinator,
+            action=backend.async_pause,
+        ),
+        FilePrinterButton(
+            name="print_file",
+            icon="mdi:printer-3d-nozzle",
+            coordinator=coordinator,
+            action=backend.async_print_file,
+        ),
+    ]
+    if backend.supports_clear_platform:
+        buttons.append(
             PrinterButton(
-                name="abort",
-                icon="mdi:stop",
+                name="clear_platform",
+                icon="mdi:broom",
                 coordinator=coordinator,
-                hass=hass,
-                action=printer_network.sendAbortRequest,
-            ),
-            PrinterButton(
-                name="continue",
-                icon="mdi:play",
-                hass=hass,
-                coordinator=coordinator,
-                action=printer_network.sendContinueRequest,
-            ),
-            PrinterButton(
-                name="pause",
-                icon="mdi:pause",
-                hass=hass,
-                coordinator=coordinator,
-                action=printer_network.sendPauseRequest,
-            ),
-            FilePrinterButton(
-                name="print_file",
-                icon="mdi:printer-3d-nozzle",
-                hass=hass,
-                coordinator=coordinator,
-                action=printer_network.sendPrintRequest,
-            ),
-        ]
-    )
+                action=backend.async_clear_platform,
+            )
+        )
+    async_add_entities(buttons)
 
 
 class PrinterButton(ButtonEntity):
@@ -80,7 +86,6 @@ class PrinterButton(ButtonEntity):
         self,
         name: str,
         icon: str,
-        hass: HomeAssistant,  # noqa: ARG002
         coordinator: FlashForgeDataUpdateCoordinator,
         action: Callable,
     ) -> None:
@@ -93,9 +98,12 @@ class PrinterButton(ButtonEntity):
         self.coordinator = coordinator
 
     async def async_press(self) -> None:
-        """Send out a persistent notification."""
-        result = await self._action()
-        _LOGGER.debug("Flashforge printer responded with: %s", result)
+        """Send the command to the printer."""
+        try:
+            await self._action()
+        except UPDATE_ERRORS as err:
+            msg = f"The printer did not accept the command: {err}"
+            raise HomeAssistantError(msg) from err
         await self.coordinator.async_request_refresh()
 
     @property
@@ -108,7 +116,7 @@ class FilePrinterButton(PrinterButton):
     """Representation of a file print button entity."""
 
     async def async_press(self) -> None:
-        """Send out a persistent notification."""
+        """Print the file chosen in the file list."""
         entityregistry = entity_registry.async_get(self.coordinator.hass)
         select_entity = entityregistry.async_get_entity_id(
             Platform.SELECT,
@@ -122,6 +130,4 @@ class FilePrinterButton(PrinterButton):
         if state in (None, STATE_UNKNOWN, STATE_UNAVAILABLE):
             msg = "Choose a file in the file list before printing"
             raise HomeAssistantError(msg)
-        result = await self._action(file=state)
-        _LOGGER.debug("Flashforge printer responded with: %s", result)
-        await self.coordinator.async_request_refresh()
+        await async_print_file(self.coordinator, state)

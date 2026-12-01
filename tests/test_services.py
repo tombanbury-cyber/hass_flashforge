@@ -26,8 +26,8 @@ def _own_network(entry) -> MagicMock:
         "sendGetFileNames",
     ):
         setattr(network, name, AsyncMock(return_value=True))
-    entry.runtime_data.printer.network = network
-    entry.runtime_data.printer.connect = AsyncMock()
+    entry.runtime_data.backend.printer.network = network
+    entry.runtime_data.backend.printer.connect = AsyncMock()
     entry.runtime_data.async_request_refresh = AsyncMock()
     return network
 
@@ -149,7 +149,7 @@ async def test_print_file_and_get_file_names_target_one_printer(
     network1 = _own_network(entry1)
     network2 = _own_network(entry2)
     network2.sendGetFileNames.return_value = ["/data/benchy.gcode"]
-    entry2.runtime_data.printer._machine_status.value = "READY"  # noqa: SLF001
+    entry2.runtime_data.data.status = "READY"
     device_2 = _device_id(hass, SERIAL_2)
 
     response = await hass.services.async_call(

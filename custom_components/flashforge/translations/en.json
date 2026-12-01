@@ -3,10 +3,14 @@
         "flow_title": "Flashforge 3D Printer: {serial_number}",
         "abort": {
             "no_devices_found": "No devices found on the network",
-            "already_configured": "All printers found on the network are already set up"
+            "already_configured": "All printers found on the network are already set up",
+            "reauth_successful": "Re-authentication was successful",
+            "reconfigure_successful": "Re-configuration was successful"
         },
         "error": {
-            "cannot_connect": "Can not connect, are you sure you entered correct ip?"
+            "cannot_connect": "Can not connect, are you sure you entered correct ip?",
+            "invalid_auth": "The printer did not accept the check code",
+            "no_serial": "The printer's serial number is unknown, remove the printer and add it again"
         },
         "step": {
             "confirm": {
@@ -28,6 +32,28 @@
                 "description": "Found {count} printers that are not set up yet. Choose the one to add. Run the setup again to add the next one.",
                 "data": {
                     "printer": "Printer"
+                }
+            },
+            "http": {
+                "title": "Use the HTTP API",
+                "description": "{machine_name} ({model}) also has a newer HTTP API that reports more, such as time remaining, the door and the material station. To use it, enter the printer's check code. You find it on the printer's screen under Settings, Network or About. Leave it empty to keep using the older connection on port 8899.",
+                "data": {
+                    "check_code": "Check code"
+                }
+            },
+            "reauth_confirm": {
+                "title": "Check code rejected",
+                "description": "{name} did not accept its check code. Enter the check code shown on the printer's screen.",
+                "data": {
+                    "check_code": "Check code"
+                }
+            },
+            "reconfigure": {
+                "title": "Change printer connection",
+                "description": "Enter the printer's check code to use the HTTP API (Adventurer 5M, 5M Pro and AD5X). Leave it empty to use the older connection on port 8899.",
+                "data": {
+                    "ip_addr": "IP address",
+                    "check_code": "Check code"
                 }
             }
         }

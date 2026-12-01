@@ -22,15 +22,41 @@
         "data": {
           "printer": "Printer"
         }
+      },
+      "http": {
+        "title": "Use the HTTP API",
+        "description": "{machine_name} ({model}) also has a newer HTTP API that reports more, such as time remaining, the door and the material station. To use it, enter the printer's check code. You find it on the printer's screen under Settings, Network or About. Leave it empty to keep using the older connection on port 8899.",
+        "data": {
+          "check_code": "Check code"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Check code rejected",
+        "description": "{name} did not accept its check code. Enter the check code shown on the printer's screen.",
+        "data": {
+          "check_code": "Check code"
+        }
+      },
+      "reconfigure": {
+        "title": "Change printer connection",
+        "description": "Enter the printer's check code to use the HTTP API (Adventurer 5M, 5M Pro and AD5X). Leave it empty to use the older connection on port 8899.",
+        "data": {
+          "ip_addr": "IP address",
+          "check_code": "Check code"
+        }
       }
     },
     "abort": {
       "no_devices_found": "[%key:common::config_flow::abort::no_devices_found%]",
       "cannot_connect": "[%key:common::config_flow::error::cannot_connect%]",
-      "already_configured": "[%key:common::config_flow::abort::already_configured_device%]"
+      "already_configured": "[%key:common::config_flow::abort::already_configured_device%]",
+      "reauth_successful": "[%key:common::config_flow::abort::reauth_successful%]",
+      "reconfigure_successful": "[%key:common::config_flow::abort::reconfigure_successful%]"
     },
     "error": {
-      "cannot_connect": "[%key:common::config_flow::error::cannot_connect%]"
+      "cannot_connect": "[%key:common::config_flow::error::cannot_connect%]",
+      "invalid_auth": "[%key:common::config_flow::error::invalid_auth%]",
+      "no_serial": "The printer's serial number is unknown, remove the printer and add it again"
     }
   }
 }

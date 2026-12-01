@@ -49,7 +49,7 @@ async def async_setup_entry(
 ) -> None:
     """Set up the available FlashForge camera platform."""
     coordinator = config_entry.runtime_data
-    mjpeg_url = await coordinator.printer.network.getCameraStream()
+    mjpeg_url = await coordinator.backend.async_get_camera_url()
     async_add_entities([FlashForgeCamera(coordinator, mjpeg_url)])
 
 

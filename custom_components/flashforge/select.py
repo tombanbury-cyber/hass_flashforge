@@ -25,9 +25,7 @@ async def async_setup_entry(
     """Set up FlashForge select based on a config entry."""
     coordinator = entry.runtime_data
 
-    async_add_entities(
-        [FlashForgeSelect(coordinator, coordinator.data.get("files", []))]
-    )
+    async_add_entities([FlashForgeSelect(coordinator, list(coordinator.data.files))])
 
 
 class FlashForgeSelect(CoordinatorEntity, SelectEntity):
@@ -51,7 +49,7 @@ class FlashForgeSelect(CoordinatorEntity, SelectEntity):
     @callback
     def _handle_coordinator_update(self) -> None:
         """Handle updated data from the coordinator."""
-        self._attr_options = list(self.coordinator.data.get("files") or [])
+        self._attr_options = list(self.coordinator.data.files)
         if self._attr_current_option not in self._attr_options:
             self._attr_current_option = (
                 self._attr_options[0] if self._attr_options else None

@@ -45,20 +45,20 @@ class FlashForgeLightEntity(CoordinatorEntity, LightEntity):
         self._attr_supported_color_modes = {ColorMode.ONOFF}
         self._attr_device_info = coordinator.device_info
         self._attr_unique_id = f"{coordinator.base_unique_id}_light"
-        self._attr_is_on = coordinator.printer.led
+        self._attr_is_on = coordinator.data.light_on
 
     @callback
     def _handle_coordinator_update(self) -> None:
         """Handle updated data from the coordinator."""
-        self._attr_is_on = self.coordinator.printer.led
+        self._attr_is_on = self.coordinator.data.light_on
         self.async_write_ha_state()
 
     async def async_turn_on(self, **kwargs: Any) -> None:  # noqa: ARG002
         """Turn the light on."""
-        await self.coordinator.printer.setLed(True)
+        await self.coordinator.backend.async_set_light(on=True)
         await self.coordinator.async_request_refresh()
 
     async def async_turn_off(self, **kwargs: Any) -> None:  # noqa: ARG002
         """Turn the light off."""
-        await self.coordinator.printer.setLed(False)
+        await self.coordinator.backend.async_set_light(on=False)
         await self.coordinator.async_request_refresh()
