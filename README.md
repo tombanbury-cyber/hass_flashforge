@@ -8,6 +8,10 @@
 
 _Integration to integrate with [FlashForge 3D printers][flashforge]._
 
+Requires Home Assistant 2024.11 or newer.
+
+This is a fork of [joseffallman/hass_flashforge](https://github.com/joseffallman/hass_flashforge), the original integration by Josef Fällman.
+
 **This integration will set up the following platforms.**
 
 Platform | Description
@@ -24,7 +28,7 @@ Platform | Description
 1. Place the files you downloaded in the new directory (folder) you created.
 ## Install through HACS
 1. Add this repo as a custom repo in HACS by clicking on the three dots in the right corner in HACS
-1. Select "custom repositories" and add "joseffallman/hass_flashforge" as a integration category.
+1. Select "custom repositories" and add "tombanbury-cyber/hass_flashforge" as a integration category.
 1. Restart Home Assistant
 
 ## Configuration is done in the UI
@@ -38,12 +42,12 @@ If you want to contribute to this please read the [Contribution guidelines](CONT
 
 ***
 
-[flashforge]: https://github.com/joseffallman/hass_flashforge
-[commits-shield]: https://img.shields.io/github/commit-activity/y/joseffallman/hass_flashforge.svg?style=for-the-badge
-[commits]: https://github.com/joseffallman/hass_flashforge/commits/main
+[flashforge]: https://github.com/tombanbury-cyber/hass_flashforge
+[commits-shield]: https://img.shields.io/github/commit-activity/y/tombanbury-cyber/hass_flashforge.svg?style=for-the-badge
+[commits]: https://github.com/tombanbury-cyber/hass_flashforge/commits/main
 [hacs]: https://github.com/hacs/integration
 [hacsbadge]: https://img.shields.io/badge/HACS-Custom-orange.svg?style=for-the-badge
 [exampleimg]: example.png
-[license-shield]: https://img.shields.io/github/license/joseffallman/hass_flashforge.svg?style=for-the-badge
-[releases-shield]: https://img.shields.io/github/release/joseffallman/hass_flashforge.svg?style=for-the-badge
-[releases]: https://github.com/joseffallman/hass_flashforge/releases
+[license-shield]: https://img.shields.io/github/license/tombanbury-cyber/hass_flashforge.svg?style=for-the-badge
+[releases-shield]: https://img.shields.io/github/release/tombanbury-cyber/hass_flashforge.svg?style=for-the-badge
+[releases]: https://github.com/tombanbury-cyber/hass_flashforge/releases

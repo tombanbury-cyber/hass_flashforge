@@ -22,6 +22,7 @@ PROGRESS_PRINTING = (
 # TempRequest
 TEMP_READY = "CMD M105 Received.\r\nT0:22/0 B:14/0\r\nok\r\n"
 TEMP_PRINTING = "CMD M105 Received.\r\nT0:198/210 B:48/64\r\nok\r\n"
+TEMP_DUAL_EXTRUDER = "CMD M105 Received.\r\nT0:210/210 T1:33/0 B:45/45\r\nok\r\n"
 
 # StatusRequest
 STATUS_READY = (

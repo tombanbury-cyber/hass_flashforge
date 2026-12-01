@@ -26,11 +26,11 @@ class FlashForgeDataUpdateCoordinator(DataUpdateCoordinator):
         super().__init__(
             hass,
             _LOGGER,
+            config_entry=config_entry,
             name=f"{DEFAULT_NAME}-{config_entry.entry_id}",
             update_interval=timedelta(seconds=SCAN_INTERVAL),
             update_method=self.async_update_data,
         )
-        self.config_entry = config_entry
         self.printer = printer
         self._printer_offline = False
         self.data = {
