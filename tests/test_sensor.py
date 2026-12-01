@@ -137,6 +137,7 @@ async def test_sensor_update_error2(
 
 
 @pytest.mark.asyncio
+@pytest.mark.usefixtures("enable_custom_integrations")
 @pytest.mark.parametrize(
     ("tool_count", "expected", "missing"),
     [
@@ -162,13 +163,12 @@ async def test_sensor_update_error2(
     ],
 )
 async def test_extruder_sensors(
-    enable_custom_integrations,
     hass: HomeAssistant,
     mock_printer_network: MagicMock,
     tool_count: str,
     expected: dict[str, str],
     missing: list[str],
-):
+) -> None:
     """Test one temperature sensor pair per extruder in Tool Count."""
     mock_printer_network.sendInfoRequest.return_value = MACHINE_INFO.replace(
         "Tool Count: 1", f"Tool Count: {tool_count}"
