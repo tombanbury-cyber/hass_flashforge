@@ -18,6 +18,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from .api import FlashForgeApiError, FlashForgeAuthError
 from .const import (
     CONF_CHECK_CODE,
+    CONF_MODEL,
     CONF_PRINTER,
     CONF_PROTOCOL,
     CONF_SERIAL_NUMBER,
@@ -332,6 +333,8 @@ class FlashForgeConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             CONF_PORT: self.port,
             CONF_SERIAL_NUMBER: self.printer.serial,
             CONF_PROTOCOL: PROTOCOL_LEGACY,
+            # The HTTP API does not report the model, so keep the one read here.
+            CONF_MODEL: self.printer.machine_type,
         }
         if self.check_code:
             data[CONF_PROTOCOL] = PROTOCOL_HTTP

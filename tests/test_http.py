@@ -18,6 +18,7 @@ from pytest_homeassistant_custom_component.test_util.aiohttp import (
 from custom_components.flashforge.config_flow import supports_http_api
 from custom_components.flashforge.const import (
     CONF_CHECK_CODE,
+    CONF_MODEL,
     CONF_PROTOCOL,
     CONF_SERIAL_NUMBER,
     DOMAIN,
@@ -36,6 +37,8 @@ from .http_response import (
     HOST,
     MACHINE_INFO_AD5X,
     OK,
+    PRODUCT_AD5X,
+    PRODUCT_WITH_CHAMBER,
     SERIAL,
     UNAUTHORIZED,
     detail,
@@ -46,10 +49,12 @@ def mock_printer(
     aioclient_mock: AiohttpClientMocker,
     detail_reply: dict | None = None,
     files_reply: dict | None = None,
+    product_reply: dict | None = None,
 ) -> None:
     """Make the mocked printer answer the HTTP API."""
     aioclient_mock.clear_requests()
     aioclient_mock.post(f"{BASE_URL}/detail", json=detail_reply or detail())
+    aioclient_mock.post(f"{BASE_URL}/product", json=product_reply or PRODUCT_AD5X)
     aioclient_mock.post(f"{BASE_URL}/gcodeList", json=files_reply or GCODE_LIST_AD5X)
     aioclient_mock.post(f"{BASE_URL}/control", json=OK)
     aioclient_mock.post(f"{BASE_URL}/printGcode", json=OK)
@@ -120,9 +125,13 @@ async def test_http_sensors(
 
     # The legacy-only sensors are not created for HTTP printers.
     assert hass.states.get("sensor.ad5x_move_mode") is None
+    # The AD5X lists a chamber temperature, but /product says it has none.
     assert hass.states.get("sensor.ad5x_chamber_current") is None
     slot = hass.states.get("sensor.ad5x_material_slot_1")
-    assert slot.attributes["color"] == "#FF0000"
+    assert slot.attributes["color"] == "#F98D33"
+    assert slot.attributes["active"] is True
+    assert hass.states.get("sensor.ad5x_material_slot_3").attributes["active"] is False
+    assert hass.states.get("sensor.ad5x_material_slot_4").state == "PLA"
     files = hass.states.get("select.ad5x_file_list")
     assert files.attributes["options"] == ["benchy.gcode", "cube.3mf"]
 
@@ -240,7 +249,7 @@ async def test_http_printer_offline(
 
 def test_parse_5m_pro_detail():
     """The 5M Pro reports a chamber temperature and an open door."""
-    state = parse_detail(DETAIL_5M_PRO["detail"])
+    state = parse_detail(DETAIL_5M_PRO["detail"], has_chamber=True)
     assert state.status == "READY"
     assert state.progress == 0
     assert set(state.temperatures) == {"extruder", "bed", "chamber"}
@@ -250,6 +259,15 @@ def test_parse_5m_pro_detail():
     assert state.material_slots == []
 
 
+def test_parse_idle_ad5x_detail():
+    """The idle AD5X reply as captured: lowercase status, float times."""
+    state = parse_detail(detail("ready")["detail"])
+    assert state.status == "READY"
+    assert state.time_remaining == 3600
+    assert "chamber" not in state.temperatures
+    assert set(state.temperatures) == {"extruder", "bed"}
+
+
 @pytest.mark.asyncio
 async def test_5m_file_list(
     enable_custom_integrations,
@@ -257,7 +275,12 @@ async def test_5m_file_list(
     aioclient_mock: AiohttpClientMocker,
 ):
     """The 5M answers /gcodeList with plain names."""
-    mock_printer(aioclient_mock, detail(base=DETAIL_5M_PRO), GCODE_LIST_5M)
+    mock_printer(
+        aioclient_mock,
+        detail(base=DETAIL_5M_PRO),
+        GCODE_LIST_5M,
+        PRODUCT_WITH_CHAMBER,
+    )
     await init_http_integration(hass)
     files = hass.states.get("select.adventurer_5m_pro_file_list")
     assert files.attributes["options"] == ["calibration.gcode", "vase.gcode"]
@@ -313,6 +336,7 @@ async def test_config_flow_offers_http_for_ad5x(
     assert result["data"][CONF_PROTOCOL] == PROTOCOL_HTTP
     assert result["data"][CONF_CHECK_CODE] == CHECK_CODE
     assert result["data"][CONF_SERIAL_NUMBER] == SERIAL
+    assert result["data"][CONF_MODEL] == "Flashforge AD5X"
     assert calls_to(aioclient_mock, "/detail")[0]["serialNumber"] == SERIAL
 
 

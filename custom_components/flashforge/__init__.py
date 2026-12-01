@@ -28,6 +28,7 @@ from .api import FlashForgeAuthError
 from .const import (
     ATTR_FILE_NAME,
     CONF_CHECK_CODE,
+    CONF_MODEL,
     CONF_PROTOCOL,
     CONF_SERIAL_NUMBER,
     DOMAIN,
@@ -228,6 +229,7 @@ def _create_backend(
             entry.data[CONF_IP_ADDRESS],
             entry.data[CONF_SERIAL_NUMBER],
             entry.data[CONF_CHECK_CODE],
+            model=entry.data.get(CONF_MODEL),
         )
     return LegacyBackend(entry.data[CONF_IP_ADDRESS], entry.data[CONF_PORT])
 

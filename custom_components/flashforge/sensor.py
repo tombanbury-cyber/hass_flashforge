@@ -255,8 +255,12 @@ class FlashForgeMaterialSlotSensor(FlashForgeBaseSensor):
 
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:
-        """Return the filament colour and whether filament is loaded."""
+        """Return the colour, whether filament is loaded and if the slot is in use."""
         slot = self._slot()
         if slot is None:
             return None
-        return {"color": slot.color, "has_filament": slot.has_filament}
+        return {
+            "color": slot.color,
+            "has_filament": slot.has_filament,
+            "active": slot.active,
+        }

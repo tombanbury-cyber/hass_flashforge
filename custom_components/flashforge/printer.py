@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 
 from ffpp.Printer import ConnectionStatus, Printer
 
-from .api import FlashForgeHttpClient
+from .api import FlashForgeApiError, FlashForgeHttpClient
 from .const import PROTOCOL_HTTP, PROTOCOL_LEGACY
 
 if TYPE_CHECKING:
@@ -47,6 +47,7 @@ class MaterialSlot:
     has_filament: bool
     material: str | None
     color: str | None
+    active: bool = False
 
 
 @dataclass
@@ -236,7 +237,7 @@ def _float(value: Any) -> float | None:
 
 def _int(value: Any) -> int | None:
     try:
-        return int(value)
+        return int(float(value))
     except (TypeError, ValueError):
         return None
 
@@ -252,6 +253,7 @@ def parse_material_slots(detail: dict[str, Any]) -> list[MaterialSlot]:
     station = detail.get("matlStationInfo")
     if not isinstance(station, dict):
         return []
+    current = _int(station.get("currentSlot"))
     slots = []
     for slot in station.get("slotInfos") or []:
         if not isinstance(slot, dict):
@@ -265,13 +267,19 @@ def parse_material_slots(detail: dict[str, Any]) -> list[MaterialSlot]:
                 has_filament=bool(slot.get("hasFilament")),
                 material=slot.get("materialName") or None,
                 color=slot.get("materialColor") or None,
+                active=slot_id == current,
             )
         )
     return sorted(slots, key=lambda s: s.slot_id)
 
 
-def parse_detail(detail: dict[str, Any]) -> PrinterState:
-    """Turn a /detail reply into a PrinterState."""
+def parse_detail(detail: dict[str, Any], *, has_chamber: bool = False) -> PrinterState:
+    """
+    Turn a /detail reply into a PrinterState.
+
+    The reply lists a chamber temperature even on printers without one (the
+    AD5X reports 0), so it is only used when /product says it exists.
+    """
     temperatures: dict[str, Temperature] = {}
 
     # Single nozzle printers report their nozzle as the right one. Keep the
@@ -294,7 +302,7 @@ def parse_detail(detail: dict[str, Any]) -> PrinterState:
         temperatures["bed"] = Temperature(
             _float(detail.get("platTemp")), _float(detail.get("platTargetTemp"))
         )
-    if "chamberTemp" in detail:
+    if has_chamber and "chamberTemp" in detail:
         temperatures["chamber"] = Temperature(
             _float(detail.get("chamberTemp")),
             _float(detail.get("chamberTargetTemp")),
@@ -335,17 +343,25 @@ class HttpBackend(FlashForgeBackend):
         host: str,
         serial_number: str,
         check_code: str,
+        model: str | None = None,
     ) -> None:
         """Initialize."""
         self.client = FlashForgeHttpClient(session, host, serial_number, check_code)
         self.host = host
-        self.info = PrinterInfo(serial=serial_number)
+        self.info = PrinterInfo(serial=serial_number, model=model)
         self._camera_url: str | None = None
+        self.has_chamber = False
 
     async def async_connect(self) -> None:
         """Check the credentials and read the printer's info."""
         detail = await self.client.detail()
         self._read_info(detail)
+        try:
+            product = await self.client.product()
+        except FlashForgeApiError as err:
+            _LOGGER.debug("Could not read the printer's features: %s", err)
+            product = {}
+        self.has_chamber = product.get("chamberTempCtrlState") == 1
 
     def _read_info(self, detail: dict[str, Any]) -> None:
         self.info = PrinterInfo(
@@ -361,7 +377,7 @@ class HttpBackend(FlashForgeBackend):
         """Read the printer's current state."""
         detail = await self.client.detail()
         self._read_info(detail)
-        return parse_detail(detail)
+        return parse_detail(detail, has_chamber=self.has_chamber)
 
     async def async_get_files(self) -> list[str]:
         """Return the files most recently used on the printer."""

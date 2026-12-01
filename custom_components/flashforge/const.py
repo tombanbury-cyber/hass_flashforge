@@ -7,6 +7,7 @@ DEFAULT_PORT = 8899
 CONF_SERIAL_NUMBER = "serial_number"
 CONF_CHECK_CODE = "check_code"
 CONF_PROTOCOL = "protocol"
+CONF_MODEL = "model"
 
 # Older printers use the TCP G-code protocol on port 8899. Newer printers
 # (Adventurer 5M, 5M Pro, AD5X) also have an HTTP API on port 8898.
