@@ -12,7 +12,7 @@ from homeassistant.const import CONF_IP_ADDRESS, CONF_PORT
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import config_validation as cv
 
-from .const import CONF_SERIAL_NUMBER, DOMAIN
+from .const import CONF_PRINTER, CONF_SERIAL_NUMBER, DEFAULT_PORT, DOMAIN
 
 
 class FlashForgeConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
@@ -25,13 +25,14 @@ class FlashForgeConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     serial: str
     machine_type: str
     printer: Printer
+    discovered: dict[str, str]
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Run when user trying to add component."""
         errors = {}
-        self.port = 8899
+        self.port = DEFAULT_PORT
         self.ip_addr = None
 
         if user_input is not None:
@@ -53,26 +54,35 @@ class FlashForgeConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         return self._async_show_form(errors=errors)
 
     async def async_step_auto(self) -> ConfigFlowResult:
-        """Try to discover ip of printer and return a confirm form."""
-        ip = None
-        port = 8899
+        """Discover printers on the network and let the user add one."""
         local_ip = await async_get_source_ip(self.hass)
         discovered_printers = await Discovery.getPrinters(
             self.hass.loop,
-            limit=1,
             host_ip=local_ip,
         )
-        # Get the first discovered printer ip
-        for _, ip_addr in discovered_printers:
-            ip = ip_addr
-            break
 
-        if ip is None:
+        configured_ips = {
+            entry.data.get(CONF_IP_ADDRESS)
+            for entry in self._async_current_entries(include_ignore=False)
+        }
+        # Printers may answer more than once, so keep one entry per ip.
+        self.discovered = {}
+        for name, ip_addr in discovered_printers:
+            if ip_addr not in configured_ips and ip_addr not in self.discovered:
+                self.discovered[ip_addr] = name or ip_addr
+
+        if not self.discovered:
+            if discovered_printers:
+                return self.async_abort(reason="already_configured")
             return self.async_abort(reason="no_devices_found")
 
+        if len(self.discovered) > 1:
+            return await self.async_step_pick_printer()
+
+        ip = next(iter(self.discovered))
         try:
             await self._get_printer_info(
-                self.hass, {CONF_IP_ADDRESS: ip, CONF_PORT: port}
+                self.hass, {CONF_IP_ADDRESS: ip, CONF_PORT: DEFAULT_PORT}
             )
         except (TimeoutError, ConnectionError):
             return self.async_abort(reason="no_devices_found")
@@ -85,6 +95,29 @@ class FlashForgeConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                 "machine_name": title,
                 "ip_addr": ip,
             },
+        )
+
+    async def async_step_pick_printer(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Let the user choose one of several discovered printers."""
+        errors = {}
+        if user_input is not None:
+            ip = user_input[CONF_PRINTER]
+            try:
+                await self._get_printer_info(
+                    self.hass, {CONF_IP_ADDRESS: ip, CONF_PORT: DEFAULT_PORT}
+                )
+                return self._async_create_entry()
+            except (TimeoutError, ConnectionError):
+                errors[CONF_PRINTER] = "cannot_connect"
+
+        options = {ip: f"{name} ({ip})" for ip, name in self.discovered.items()}
+        return self.async_show_form(
+            step_id="pick_printer",
+            data_schema=vol.Schema({vol.Required(CONF_PRINTER): vol.In(options)}),
+            description_placeholders={"count": str(len(options))},
+            errors=errors,
         )
 
     async def async_step_auto_confirm(

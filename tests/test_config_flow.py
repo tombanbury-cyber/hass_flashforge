@@ -216,3 +216,85 @@ async def test_printer_not_responding(
     mock_printer_network.connect.side_effect = TimeoutError("timeout")
     entry = await init_integration(hass)
     assert entry.state is ConfigEntryState.SETUP_RETRY
+
+
+@pytest.mark.asyncio
+async def test_auto_discover_several_printers(
+    enable_custom_integrations,
+    hass: HomeAssistant,
+    mock_printer_network: MagicMock,
+    mock_printer_discovery: MagicMock,
+):
+    """Discovery lists every printer found and lets the user pick one."""
+    mock_printer_discovery.return_value = [
+        ("Adventurer4", "192.168.0.64"),
+        ("Adventurer3", "192.168.0.65"),
+        ("Adventurer4", "192.168.0.64"),
+    ]
+
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={CONF_SOURCE: config_entries.SOURCE_USER},
+        data={},
+    )
+    assert result["type"] == FlowResultType.FORM
+    assert result["step_id"] == "pick_printer"
+    assert result["description_placeholders"] == {"count": "2"}
+    options = result["data_schema"].schema["printer"].container
+    assert options == {
+        "192.168.0.64": "Adventurer4 (192.168.0.64)",
+        "192.168.0.65": "Adventurer3 (192.168.0.65)",
+    }
+    # Discovery should not stop at the first printer that answers.
+    assert mock_printer_discovery.call_args.kwargs.get("limit") is None
+
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"printer": "192.168.0.65"}
+    )
+    assert result["type"] == FlowResultType.CREATE_ENTRY
+    assert result["data"][CONF_IP_ADDRESS] == "192.168.0.65"
+    assert result["data"][CONF_PORT] == 8899
+
+
+@pytest.mark.asyncio
+async def test_auto_discover_skips_configured_printers(
+    enable_custom_integrations,
+    hass: HomeAssistant,
+    mock_printer_network: MagicMock,
+    mock_printer_discovery: MagicMock,
+):
+    """Printers that are already set up are left out of discovery."""
+    await init_integration(hass, serial="SNOTHER", ip_addr="192.168.0.64")
+    mock_printer_discovery.return_value = [
+        ("Adventurer4", "192.168.0.64"),
+        ("Adventurer3", "192.168.0.65"),
+    ]
+
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={CONF_SOURCE: config_entries.SOURCE_USER},
+        data={},
+    )
+    # Only one printer is left, so the confirm step is shown for it.
+    assert result["type"] == FlowResultType.FORM
+    assert result["step_id"] == "auto_confirm"
+    assert result["description_placeholders"]["ip_addr"] == "192.168.0.65"
+
+
+@pytest.mark.asyncio
+async def test_auto_discover_all_configured(
+    enable_custom_integrations,
+    hass: HomeAssistant,
+    mock_printer_network: MagicMock,
+    mock_printer_discovery: MagicMock,
+):
+    """Discovery aborts when every printer found is already set up."""
+    await init_integration(hass, ip_addr="192.168.0.64")
+
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN,
+        context={CONF_SOURCE: config_entries.SOURCE_USER},
+        data={},
+    )
+    assert result["type"] == FlowResultType.ABORT
+    assert result["reason"] == "already_configured"

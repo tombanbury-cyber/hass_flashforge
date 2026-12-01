@@ -5,7 +5,9 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
+import voluptuous as vol
 from ffpp.Printer import Printer
+from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import CONF_IP_ADDRESS, CONF_PORT, Platform
 from homeassistant.core import (
     HomeAssistant,
@@ -13,13 +15,30 @@ from homeassistant.core import (
     ServiceResponse,
     SupportsResponse,
 )
-from homeassistant.exceptions import ConfigEntryNotReady, HomeAssistantError
+from homeassistant.exceptions import (
+    ConfigEntryNotReady,
+    HomeAssistantError,
+    ServiceValidationError,
+)
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.service import async_extract_config_entry_ids
 
-from .const import DOMAIN
-from .data_update_coordinator import FlashForgeDataUpdateCoordinator
+from .const import (
+    ATTR_FILE_NAME,
+    DOMAIN,
+    SERVICE_ABORT,
+    SERVICE_CONTINUE_PRINT,
+    SERVICE_GET_FILE_NAMES,
+    SERVICE_PAUSE,
+    SERVICE_PRINT_FILE,
+)
+from .data_update_coordinator import (
+    FlashForgeConfigEntry,
+    FlashForgeDataUpdateCoordinator,
+)
 
 if TYPE_CHECKING:
-    from homeassistant.config_entries import ConfigEntry
+    from homeassistant.helpers.typing import ConfigType
 
 PLATFORMS = [
     Platform.SENSOR,
@@ -29,10 +48,140 @@ PLATFORMS = [
     Platform.LIGHT,
 ]
 
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+
 _LOGGER = logging.getLogger(__name__)
 
+# Services accept the standard target (device, entity or area) so that a
+# specific printer can be chosen when more than one is set up.
+BASE_SERVICE_SCHEMA = vol.Schema(
+    {
+        **cv.ENTITY_SERVICE_FIELDS,
+    }
+)
+PRINT_FILE_SCHEMA = BASE_SERVICE_SCHEMA.extend(
+    {vol.Required(ATTR_FILE_NAME): cv.string}
+)
 
-async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:  # noqa: PLR0915
+
+async def async_setup(hass: HomeAssistant, _config: ConfigType) -> bool:
+    """Register the Flashforge services once for all printers."""
+
+    async def pause(call: ServiceCall) -> None:
+        for coordinator in await _async_get_coordinators(hass, call):
+            printer = coordinator.printer
+            await printer.connect()
+            pr = await printer.network.sendPauseRequest()
+            _LOGGER.debug("%s pauseRequest: %s", coordinator.name, pr)
+            await coordinator.async_request_refresh()
+
+    async def continue_print(call: ServiceCall) -> None:
+        for coordinator in await _async_get_coordinators(hass, call):
+            printer = coordinator.printer
+            await printer.connect()
+            pr = await printer.network.sendContinueRequest()
+            _LOGGER.debug("%s ContinueRequest: %s", coordinator.name, pr)
+            await coordinator.async_request_refresh()
+
+    async def abort(call: ServiceCall) -> None:
+        for coordinator in await _async_get_coordinators(hass, call):
+            printer = coordinator.printer
+            await printer.connect()
+            pr = await printer.network.sendAbortRequest()
+            _LOGGER.debug("%s AbortRequest: %s", coordinator.name, pr)
+            await coordinator.async_request_refresh()
+
+    async def print_file(call: ServiceCall) -> None:
+        coordinator = await _async_get_single_coordinator(hass, call)
+        printer = coordinator.printer
+        filename = call.data[ATTR_FILE_NAME]
+        await printer.connect()
+        if printer.machine_status != "READY":
+            msg = f"{coordinator.config_entry.title} is not ready to print"
+            raise HomeAssistantError(msg)
+        pr = await printer.network.sendPrintRequest(file=filename)
+        _LOGGER.debug("%s print_file: %s", coordinator.name, pr)
+        await coordinator.async_request_refresh()
+
+    async def get_file_names(call: ServiceCall) -> ServiceResponse:
+        coordinator = await _async_get_single_coordinator(hass, call)
+        printer = coordinator.printer
+        await printer.connect()
+        files_list = await printer.network.sendGetFileNames()
+        _LOGGER.debug("%s FileNames: %s", coordinator.name, files_list)
+        files = [f.removeprefix("/data/") for f in files_list or []]
+        return {"files": files}
+
+    hass.services.async_register(DOMAIN, SERVICE_PAUSE, pause, BASE_SERVICE_SCHEMA)
+    hass.services.async_register(
+        DOMAIN, SERVICE_CONTINUE_PRINT, continue_print, BASE_SERVICE_SCHEMA
+    )
+    hass.services.async_register(DOMAIN, SERVICE_ABORT, abort, BASE_SERVICE_SCHEMA)
+    hass.services.async_register(
+        DOMAIN, SERVICE_PRINT_FILE, print_file, PRINT_FILE_SCHEMA
+    )
+    hass.services.async_register(
+        DOMAIN,
+        SERVICE_GET_FILE_NAMES,
+        get_file_names,
+        BASE_SERVICE_SCHEMA,
+        supports_response=SupportsResponse.ONLY,
+    )
+    return True
+
+
+async def _async_get_coordinators(
+    hass: HomeAssistant, call: ServiceCall
+) -> list[FlashForgeDataUpdateCoordinator]:
+    """
+    Return the coordinators of the printers a service call targets.
+
+    Without a target the call goes to the only loaded printer, which keeps
+    existing single printer automations working.
+    """
+    loaded: list[FlashForgeConfigEntry] = [
+        entry
+        for entry in hass.config_entries.async_entries(DOMAIN)
+        if entry.state is ConfigEntryState.LOADED
+    ]
+    if not loaded:
+        msg = "No Flashforge printer is loaded"
+        raise ServiceValidationError(msg)
+
+    has_target = any(
+        call.data.get(key) for key in ("device_id", "entity_id", "area_id")
+    )
+    if not has_target:
+        if len(loaded) > 1:
+            msg = (
+                "More than one Flashforge printer is set up, "
+                "choose which printer to use as the target"
+            )
+            raise ServiceValidationError(msg)
+        return [loaded[0].runtime_data]
+
+    entry_ids = await async_extract_config_entry_ids(hass, call)
+    coordinators = [
+        entry.runtime_data for entry in loaded if entry.entry_id in entry_ids
+    ]
+    if not coordinators:
+        msg = "The target is not a loaded Flashforge printer"
+        raise ServiceValidationError(msg)
+    return coordinators
+
+
+async def _async_get_single_coordinator(
+    hass: HomeAssistant, call: ServiceCall
+) -> FlashForgeDataUpdateCoordinator:
+    """Return the coordinator for a service that works on one printer only."""
+    coordinators = await _async_get_coordinators(hass, call)
+    if len(coordinators) > 1:
+        msg = "Choose a single Flashforge printer as target"
+        raise ServiceValidationError(msg)
+    return coordinators[0]
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: FlashForgeConfigEntry) -> bool:
     """Set up Flashforge from a config entry."""
     printer = Printer(entry.data[CONF_IP_ADDRESS], port=entry.data[CONF_PORT])
     _LOGGER.debug("FlashForge printer setup")
@@ -42,63 +191,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:  #
     except (TimeoutError, ConnectionError) as err:
         _LOGGER.debug("Printer not responding: %s", err)
         raise ConfigEntryNotReady(err) from err
-    # Save the coordinator object to be able to access it later on.
-    hass.data.setdefault(DOMAIN, {})[entry.entry_id] = coordinator
 
-    async def pause(_: ServiceCall) -> None:
-        """Handle the service call."""
-        _LOGGER.debug("Pause")
-        await printer.connect()
-        pr = await printer.network.sendPauseRequest()
-        _LOGGER.debug("pauseRequest: %s", pr)
-
-    async def continue_print(_: ServiceCall) -> None:
-        """Handle the service call."""
-        _LOGGER.debug("Continue")
-        await printer.connect()
-        pr = await printer.network.sendContinueRequest()
-        _LOGGER.debug("ContinueRequest: %s", pr)
-
-    async def abort(_: ServiceCall) -> None:
-        """Handle the service call."""
-        _LOGGER.debug("Abort")
-        await printer.connect()
-        pr = await printer.network.sendAbortRequest()
-        _LOGGER.debug("AbortRequest: %s", pr)
-
-    async def get_file_names(_: ServiceCall) -> ServiceResponse:
-        """Handle the service call."""
-        _LOGGER.debug("Get file names")
-        await printer.connect()
-        files_list = await printer.network.sendGetFileNames()
-        _LOGGER.debug("FileNames: %s", files_list)
-        if not files_list:
-            return {"files": []}
-
-        files_list = [f.removeprefix("/data/") for f in files_list]
-        return {"files": files_list}
-
-    async def print_file(call: ServiceCall) -> None:
-        """Handle the service call."""
-        _LOGGER.debug("print_file")
-        filename = call.data.get("file_name")
-        await printer.connect()
-        if printer.machine_status != "READY":
-            msg = "printer status is not READY"
-            raise HomeAssistantError(msg)
-        pr = await printer.network.sendPrintRequest(file=filename)
-        _LOGGER.debug("print_file: %s", pr)
-
-    hass.services.async_register(DOMAIN, "pause", pause)
-    hass.services.async_register(DOMAIN, "continue_print", continue_print)
-    hass.services.async_register(DOMAIN, "abort", abort)
-    hass.services.async_register(DOMAIN, "print_file", print_file)
-    hass.services.async_register(
-        DOMAIN,
-        "get_file_names",
-        get_file_names,
-        supports_response=SupportsResponse.ONLY,
-    )
+    entry.runtime_data = coordinator
 
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
 
@@ -106,9 +200,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:  #
     return True
 
 
-async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+async def async_unload_entry(hass: HomeAssistant, entry: FlashForgeConfigEntry) -> bool:
     """Unload a config entry."""
-    if unload_ok := await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
-        hass.data[DOMAIN].pop(entry.entry_id)
-
-    return unload_ok
+    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)

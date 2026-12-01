@@ -2,7 +2,8 @@
     "config": {
         "flow_title": "Flashforge 3D Printer: {serial_number}",
         "abort": {
-            "no_devices_found": "No devices found on the network"
+            "no_devices_found": "No devices found on the network",
+            "already_configured": "All printers found on the network are already set up"
         },
         "error": {
             "cannot_connect": "Can not connect, are you sure you entered correct ip?"
@@ -21,6 +22,13 @@
             "auto_confirm": {
                 "title": "Discovered Flashforge device.",
                 "description": "Found printer {machine_name} on {ip_addr}. Do you want to add this printer to Home Assistant?"
+            },
+            "pick_printer": {
+                "title": "Discovered Flashforge printers",
+                "description": "Found {count} printers that are not set up yet. Choose the one to add. Run the setup again to add the next one.",
+                "data": {
+                    "printer": "Printer"
+                }
             }
         }
     }

@@ -29,6 +29,20 @@ Platform | Description
 
 ## Configuration is done in the UI
 1. In the HA UI go to "Configuration" -> "Integrations" click "+" and search for "FlashForge"
+1. Enter the printer's IP address, or leave it empty to search the network. If more than one printer is found you can choose which one to add. Repeat to add more printers.
+
+## Several printers
+Each printer is added as its own device. The actions (`flashforge.pause`, `flashforge.continue_print`, `flashforge.abort`, `flashforge.print_file` and `flashforge.get_file_names`) take a target, so pick the printer's device (or one of its entities):
+
+```yaml
+action: flashforge.print_file
+target:
+  device_id: <your printer's device id>
+data:
+  file_name: benchy.gcode
+```
+
+With only one printer set up the target can be left out, so existing automations keep working.
 <!---->
 
 

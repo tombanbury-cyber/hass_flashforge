@@ -15,11 +15,19 @@
       "auto_confirm": {
         "title": "Discovered Flashforge device.",
         "description": "Found printer {machine_name} on {ip_addr}. Do you want to add this printer to Home Assistant?"
+      },
+      "pick_printer": {
+        "title": "Discovered Flashforge printers",
+        "description": "Found {count} printers that are not set up yet. Choose the one to add. Run the setup again to add the next one.",
+        "data": {
+          "printer": "Printer"
+        }
       }
     },
     "abort": {
       "no_devices_found": "[%key:common::config_flow::abort::no_devices_found%]",
-      "cannot_connect": "[%key:common::config_flow::error::cannot_connect%]"
+      "cannot_connect": "[%key:common::config_flow::error::cannot_connect%]",
+      "already_configured": "[%key:common::config_flow::abort::already_configured_device%]"
     },
     "error": {
       "cannot_connect": "[%key:common::config_flow::error::cannot_connect%]"

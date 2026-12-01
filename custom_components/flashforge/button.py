@@ -6,32 +6,33 @@ import logging
 from typing import TYPE_CHECKING
 
 from homeassistant.components.button import ButtonEntity
-from homeassistant.const import Platform
+from homeassistant.const import STATE_UNAVAILABLE, STATE_UNKNOWN, Platform
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import entity_registry
 
-from . import DOMAIN
+from .const import DOMAIN
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from homeassistant.config_entries import ConfigEntry
     from homeassistant.core import HomeAssistant
     from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-    from .data_update_coordinator import FlashForgeDataUpdateCoordinator
+    from .data_update_coordinator import (
+        FlashForgeConfigEntry,
+        FlashForgeDataUpdateCoordinator,
+    )
 
 _LOGGER = logging.getLogger(__name__)
 
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    config_entry: ConfigEntry,
+    config_entry: FlashForgeConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up the Printer Button platform."""
-    coordinator: FlashForgeDataUpdateCoordinator = hass.data[DOMAIN][
-        config_entry.entry_id
-    ]
+    coordinator = config_entry.runtime_data
 
     printer_network = coordinator.printer.network
     async_add_entities(
@@ -84,7 +85,7 @@ class PrinterButton(ButtonEntity):
         action: Callable,
     ) -> None:
         """Initialize the Demo button entity."""
-        self._attr_unique_id = f"{coordinator.config_entry.unique_id}_{name}"
+        self._attr_unique_id = f"{coordinator.base_unique_id}_{name}"
         self._attr_icon = icon
         self._attr_name = f"{name.replace('_', ' ').title()}"
         self._action = action
@@ -95,6 +96,7 @@ class PrinterButton(ButtonEntity):
         """Send out a persistent notification."""
         result = await self._action()
         _LOGGER.debug("Flashforge printer responded with: %s", result)
+        await self.coordinator.async_request_refresh()
 
     @property
     def available(self) -> bool:
@@ -111,11 +113,15 @@ class FilePrinterButton(PrinterButton):
         select_entity = entityregistry.async_get_entity_id(
             Platform.SELECT,
             DOMAIN,
-            f"{self.coordinator.config_entry.unique_id}_select",
+            f"{self.coordinator.base_unique_id}_select",
         )
         if select_entity is None:
             return
         select_state = self.coordinator.hass.states.get(select_entity)
         state = select_state.state if select_state else None
+        if state in (None, STATE_UNKNOWN, STATE_UNAVAILABLE):
+            msg = "Choose a file in the file list before printing"
+            raise HomeAssistantError(msg)
         result = await self._action(file=state)
         _LOGGER.debug("Flashforge printer responded with: %s", result)
+        await self.coordinator.async_request_refresh()

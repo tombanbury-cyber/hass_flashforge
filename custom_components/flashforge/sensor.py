@@ -15,18 +15,18 @@ from homeassistant.components.sensor import (
 from homeassistant.const import PERCENTAGE, UnitOfTemperature
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import DOMAIN
-
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from ffpp.Printer import Printer
     from ffpp.Printer import temperatures as Tool  # noqa: N812
-    from homeassistant.config_entries import ConfigEntry
     from homeassistant.core import HomeAssistant
     from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-    from .data_update_coordinator import FlashForgeDataUpdateCoordinator
+    from .data_update_coordinator import (
+        FlashForgeConfigEntry,
+        FlashForgeDataUpdateCoordinator,
+    )
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -102,15 +102,13 @@ TEMP_SENSORS: tuple[FlashforgeSensorEntityDescription, ...] = (
 
 
 async def async_setup_entry(
-    hass: HomeAssistant,
-    config_entry: ConfigEntry,
+    hass: HomeAssistant,  # noqa: ARG001
+    config_entry: FlashForgeConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up the available FlashForge sensors platform."""
     _LOGGER.debug("async_setup_entry- sensors")
-    coordinator: FlashForgeDataUpdateCoordinator = hass.data[DOMAIN][
-        config_entry.entry_id
-    ]
+    coordinator = config_entry.runtime_data
     entities: list[SensorEntity] = []
 
     if coordinator.printer.connected:
@@ -157,6 +155,8 @@ async def async_setup_entry(
 class FlashForgeSensor(CoordinatorEntity, SensorEntity):
     """Representation of an FlashForge sensor."""
 
+    _attr_has_entity_name = True
+
     coordinator: FlashForgeDataUpdateCoordinator
     entity_description: FlashforgeSensorEntityDescription
 
@@ -169,17 +169,11 @@ class FlashForgeSensor(CoordinatorEntity, SensorEntity):
     ) -> None:
         """Initialize a new Flashforge sensor."""
         super().__init__(coordinator)
-        self._device_id = coordinator.config_entry.unique_id
         self._attr_device_info = coordinator.device_info
         self.entity_description = description
-        self._attr_name = (
-            f"{coordinator.config_entry.title}"
-            f" {name.title()}"
-            f"{description.key.replace('_', ' ').title()}"
-        )
-        self._attr_unique_id = (
-            f"{coordinator.config_entry.unique_id}_{name}{description.key}"
-        )
+        # The device name (the printer) is added in front of this name.
+        self._attr_name = f"{name}{description.key}".replace("_", " ").strip().title()
+        self._attr_unique_id = f"{coordinator.base_unique_id}_{name}{description.key}"
 
         self.tool_name = tool_name
 
