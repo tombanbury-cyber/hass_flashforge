@@ -59,7 +59,6 @@ async def test_user_flow_auto_discover(
     mock_printer_discovery: MagicMock,
 ):
     """Test the auto discovery in manual user flow."""
-
     # User leaved empty form fields to trigger auto discover.
     result = await hass.config_entries.flow.async_init(
         DOMAIN,
