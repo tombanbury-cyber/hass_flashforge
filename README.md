@@ -33,6 +33,32 @@ Platform | Description
 
 ## Configuration is done in the UI
 1. In the HA UI go to "Configuration" -> "Integrations" click "+" and search for "FlashForge"
+1. Enter the printer's IP address, or leave it empty to search the network. If more than one printer is found you can choose which one to add. Repeat to add more printers.
+
+## Adventurer 5M, 5M Pro and AD5X
+These printers have a newer HTTP API (port 8898) next to the older protocol on port 8899. When the integration recognises one of them it asks for the printer's **check code**, which you find on the printer's screen under Settings (Network or About). With the check code the integration uses the HTTP API, which adds:
+
+- time remaining, print duration, door state and error code sensors
+- chamber temperature on printers that have one
+- one sensor per material station slot on the AD5X (material, with the colour as an attribute)
+- a "Clear platform" button, which tells the printer the build plate is empty after a print
+
+Leave the check code empty to keep using the older protocol. To switch a printer that is already set up, open the integration, choose **Reconfigure** on the printer and enter the check code. Its entities are kept. If the check code changes later, Home Assistant asks for the new one.
+
+Only the files most recently used on the printer are listed by the HTTP API.
+
+## Several printers
+Each printer is added as its own device. The actions (`flashforge.pause`, `flashforge.continue_print`, `flashforge.abort`, `flashforge.print_file` and `flashforge.get_file_names`) take a target, so pick the printer's device (or one of its entities):
+
+```yaml
+action: flashforge.print_file
+target:
+  device_id: <your printer's device id>
+data:
+  file_name: benchy.gcode
+```
+
+With only one printer set up the target can be left out, so existing automations keep working.
 <!---->
 
 

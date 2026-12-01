@@ -36,17 +36,20 @@ def get_schema_suggested(schema: vol.Schema, key_name: str) -> Any:
 
 @pytest.mark.asyncio
 async def init_integration(
-    hass: HomeAssistant, skip_setup: bool = False
+    hass: HomeAssistant,
+    skip_setup: bool = False,
+    serial: str = "SNADVA1234567",
+    ip_addr: str = "127.0.0.1",
 ) -> MockConfigEntry:
     """Set up a Flashforge printer in Home Assistant."""
     entry = MockConfigEntry(
         title="Adventurer4",
         domain=DOMAIN,
-        unique_id="SNADVA1234567",
+        unique_id=serial,
         data={
-            CONF_IP_ADDRESS: "127.0.0.1",
+            CONF_IP_ADDRESS: ip_addr,
             CONF_PORT: 8899,
-            CONF_SERIAL_NUMBER: "SNADVA1234567",
+            CONF_SERIAL_NUMBER: serial,
         },
     )
 

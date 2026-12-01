@@ -1,20 +1,48 @@
 pause:
   name: Pause
-  description: Pause current print.
+  description: Pause the current print.
+  target:
+    device:
+      integration: flashforge
+    entity:
+      integration: flashforge
 continue_print:
   name: Continue print
-  description: Continue current print.
+  description: Continue the current print.
+  target:
+    device:
+      integration: flashforge
+    entity:
+      integration: flashforge
 abort:
   name: Abort
-  description: Abort current print.
+  description: Abort the current print.
+  target:
+    device:
+      integration: flashforge
+    entity:
+      integration: flashforge
 get_file_names:
   name: Get file names
-  description: Get the files that stored in printer.
+  description: Get the files stored on the printer.
+  target:
+    device:
+      integration: flashforge
+    entity:
+      integration: flashforge
 print_file:
   name: Print file
-  description: Print file stored in printer.
+  description: Print a file stored on the printer.
+  target:
+    device:
+      integration: flashforge
+    entity:
+      integration: flashforge
   fields:
     file_name:
-      name: "file name"
-      description: "Filename without /data/ prefix!"
+      name: File name
+      description: Filename without the /data/ prefix.
+      required: true
       example: "Apos_PLA_14m16s.gcode"
+      selector:
+        text:

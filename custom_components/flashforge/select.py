@@ -8,26 +8,24 @@ from homeassistant.components.select import SelectEntity
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import DOMAIN
-
 if TYPE_CHECKING:
-    from homeassistant.config_entries import ConfigEntry
     from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-    from .data_update_coordinator import FlashForgeDataUpdateCoordinator
+    from .data_update_coordinator import (
+        FlashForgeConfigEntry,
+        FlashForgeDataUpdateCoordinator,
+    )
 
 
 async def async_setup_entry(
-    hass: HomeAssistant,
-    entry: ConfigEntry,
+    hass: HomeAssistant,  # noqa: ARG001
+    entry: FlashForgeConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
     """Set up FlashForge select based on a config entry."""
-    coordinator: FlashForgeDataUpdateCoordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator = entry.runtime_data
 
-    async_add_entities(
-        [FlashForgeSelect(coordinator, coordinator.data.get("files", []))]
-    )
+    async_add_entities([FlashForgeSelect(coordinator, list(coordinator.data.files))])
 
 
 class FlashForgeSelect(CoordinatorEntity, SelectEntity):
@@ -41,7 +39,7 @@ class FlashForgeSelect(CoordinatorEntity, SelectEntity):
     ) -> None:
         """Initialize the file list select entity."""
         super().__init__(coordinator)
-        self._attr_unique_id = f"{coordinator.config_entry.unique_id}_select"
+        self._attr_unique_id = f"{coordinator.base_unique_id}_select"
         self._attr_current_option = options[0] if options else None
         self._attr_icon = "mdi:file-cad"
         self._attr_name = "File list"
@@ -51,10 +49,11 @@ class FlashForgeSelect(CoordinatorEntity, SelectEntity):
     @callback
     def _handle_coordinator_update(self) -> None:
         """Handle updated data from the coordinator."""
-        try:
-            self._attr_options = self.coordinator.data["files"]
-        except KeyError:
-            self._attr_options = []
+        self._attr_options = list(self.coordinator.data.files)
+        if self._attr_current_option not in self._attr_options:
+            self._attr_current_option = (
+                self._attr_options[0] if self._attr_options else None
+            )
         self.async_write_ha_state()
 
     async def async_select_option(self, option: str) -> None:

@@ -8,7 +8,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 
-from custom_components.flashforge.const import DOMAIN, MAX_FAILED_UPDATES
+from custom_components.flashforge.const import MAX_FAILED_UPDATES
 
 from . import init_integration
 from .const_response import MACHINE_INFO, TEMP_DUAL_EXTRUDER
@@ -102,7 +102,7 @@ async def test_sensor_update_error(
     mock_printer_network.sendStatusRequest.side_effect = ConnectionError("conn_error")
 
     # Request sensor update.
-    coordinator: DataUpdateCoordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator: DataUpdateCoordinator = entry.runtime_data
     await coordinator.async_refresh()
     await hass.async_block_till_done()
 
@@ -123,7 +123,7 @@ async def test_sensor_update_error2(
     mock_printer_network.sendStatusRequest.side_effect = TimeoutError("timeout")
 
     # Request sensor update.
-    coordinator: DataUpdateCoordinator = hass.data[DOMAIN][entry.entry_id]
+    coordinator: DataUpdateCoordinator = entry.runtime_data
     await coordinator.async_refresh()
     await hass.async_block_till_done()
 
