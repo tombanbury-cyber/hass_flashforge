@@ -12,7 +12,15 @@ from homeassistant.components.sensor import (
     SensorEntityDescription,
     SensorStateClass,
 )
-from homeassistant.const import PERCENTAGE, UnitOfTemperature, UnitOfTime
+from homeassistant.const import (
+    PERCENTAGE,
+    EntityCategory,
+    UnitOfInformation,
+    UnitOfLength,
+    UnitOfMass,
+    UnitOfTemperature,
+    UnitOfTime,
+)
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import PROTOCOL_HTTP, PROTOCOL_LEGACY
@@ -32,6 +40,42 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 
 ALL_PROTOCOLS = frozenset({PROTOCOL_LEGACY, PROTOCOL_HTTP})
+HTTP_ONLY = frozenset({PROTOCOL_HTTP})
+
+
+def _axis(index: int) -> Callable[[PrinterState], float | None]:
+    def value(state: PrinterState) -> float | None:
+        return state.position[index] if state.position else None
+
+    return value
+
+
+def _fan(name: str) -> FlashforgeSensorEntityDescription:
+    return FlashforgeSensorEntityDescription(
+        key=name,
+        icon="mdi:fan",
+        native_unit_of_measurement=PERCENTAGE,
+        state_class=SensorStateClass.MEASUREMENT,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        value_fnc=lambda state: state.fans.get(name),
+        exists_fnc=lambda state: name in state.fans,
+        protocols=HTTP_ONLY,
+    )
+
+
+def _position(axis: str, index: int) -> FlashforgeSensorEntityDescription:
+    return FlashforgeSensorEntityDescription(
+        key=f"position_{axis}",
+        icon="mdi:axis-arrow",
+        device_class=SensorDeviceClass.DISTANCE,
+        native_unit_of_measurement=UnitOfLength.MILLIMETERS,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        value_fnc=_axis(index),
+        exists_fnc=lambda state: state.position is not None,
+        protocols=HTTP_ONLY,
+    )
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -40,6 +84,9 @@ class FlashforgeSensorEntityDescription(SensorEntityDescription):
 
     value_fnc: Callable[[PrinterState], str | int | float | None]
     protocols: frozenset[str] = ALL_PROTOCOLS
+    # Decides from the first reading whether the printer has this sensor.
+    exists_fnc: Callable[[PrinterState], bool] = lambda _state: True
+    attrs_fnc: Callable[[PrinterState], dict[str, Any] | None] | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -65,6 +112,9 @@ SENSORS: tuple[FlashforgeSensorEntityDescription, ...] = (
         key="file",
         icon="mdi:file-cad",
         value_fnc=lambda state: state.job_file,
+        attrs_fnc=lambda state: (
+            {"thumbnail_url": state.thumbnail_url} if state.thumbnail_url else None
+        ),
     ),
     FlashforgeSensorEntityDescription(
         key="layers",
@@ -120,6 +170,157 @@ SENSORS: tuple[FlashforgeSensorEntityDescription, ...] = (
         value_fnc=lambda state: state.error_code,
         protocols=frozenset({PROTOCOL_HTTP}),
     ),
+    FlashforgeSensorEntityDescription(
+        key="active_slot",
+        icon="mdi:tray-full",
+        value_fnc=lambda state: state.active_slot or None,
+        exists_fnc=lambda state: bool(state.material_slots),
+        attrs_fnc=lambda state: {
+            "material": state.active_material,
+            "color": state.active_color,
+        },
+        protocols=HTTP_ONLY,
+    ),
+    FlashforgeSensorEntityDescription(
+        key="active_material",
+        icon="mdi:printer-3d-nozzle",
+        value_fnc=lambda state: state.active_material,
+        attrs_fnc=lambda state: {
+            "color": state.active_color,
+            "slot": state.active_slot or None,
+            "filament_detected": state.filament_detected,
+        },
+        protocols=HTTP_ONLY,
+    ),
+    FlashforgeSensorEntityDescription(
+        key="job_filament_used",
+        icon="mdi:printer-3d-nozzle-outline",
+        device_class=SensorDeviceClass.DISTANCE,
+        native_unit_of_measurement=UnitOfLength.MILLIMETERS,
+        suggested_unit_of_measurement=UnitOfLength.METERS,
+        suggested_display_precision=2,
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fnc=lambda state: state.job_filament_length,
+        protocols=HTTP_ONLY,
+    ),
+    FlashforgeSensorEntityDescription(
+        key="job_filament_weight",
+        icon="mdi:weight-gram",
+        device_class=SensorDeviceClass.WEIGHT,
+        native_unit_of_measurement=UnitOfMass.GRAMS,
+        suggested_display_precision=1,
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fnc=lambda state: state.job_filament_weight,
+        protocols=HTTP_ONLY,
+    ),
+    FlashforgeSensorEntityDescription(
+        key="total_filament_used",
+        icon="mdi:counter",
+        device_class=SensorDeviceClass.DISTANCE,
+        native_unit_of_measurement=UnitOfLength.METERS,
+        suggested_display_precision=1,
+        state_class=SensorStateClass.TOTAL_INCREASING,
+        value_fnc=lambda state: state.total_filament,
+        protocols=HTTP_ONLY,
+    ),
+    FlashforgeSensorEntityDescription(
+        key="total_print_time",
+        icon="mdi:history",
+        device_class=SensorDeviceClass.DURATION,
+        native_unit_of_measurement=UnitOfTime.MINUTES,
+        suggested_unit_of_measurement=UnitOfTime.HOURS,
+        suggested_display_precision=1,
+        state_class=SensorStateClass.TOTAL_INCREASING,
+        value_fnc=lambda state: state.total_print_time,
+        protocols=HTTP_ONLY,
+    ),
+    FlashforgeSensorEntityDescription(
+        key="print_speed",
+        icon="mdi:speedometer",
+        native_unit_of_measurement="mm/s",
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fnc=lambda state: state.print_speed,
+        exists_fnc=lambda state: state.print_speed is not None,
+        protocols=HTTP_ONLY,
+    ),
+    FlashforgeSensorEntityDescription(
+        key="speed_factor",
+        icon="mdi:speedometer-medium",
+        native_unit_of_measurement=PERCENTAGE,
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fnc=lambda state: state.speed_adjust,
+        exists_fnc=lambda state: state.speed_adjust is not None,
+        protocols=HTTP_ONLY,
+    ),
+    FlashforgeSensorEntityDescription(
+        key="infill",
+        icon="mdi:texture-box",
+        native_unit_of_measurement=PERCENTAGE,
+        value_fnc=lambda state: state.infill,
+        exists_fnc=lambda state: state.infill is not None,
+        protocols=HTTP_ONLY,
+    ),
+    FlashforgeSensorEntityDescription(
+        key="z_offset",
+        icon="mdi:arrow-collapse-vertical",
+        device_class=SensorDeviceClass.DISTANCE,
+        native_unit_of_measurement=UnitOfLength.MILLIMETERS,
+        suggested_display_precision=3,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fnc=lambda state: state.z_offset,
+        exists_fnc=lambda state: state.z_offset is not None,
+        protocols=HTTP_ONLY,
+    ),
+    FlashforgeSensorEntityDescription(
+        key="nozzle_size",
+        icon="mdi:printer-3d-nozzle-outline",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fnc=lambda state: state.nozzle_size,
+        exists_fnc=lambda state: state.nozzle_size is not None,
+        protocols=HTTP_ONLY,
+    ),
+    FlashforgeSensorEntityDescription(
+        key="free_space",
+        icon="mdi:harddisk",
+        device_class=SensorDeviceClass.DATA_SIZE,
+        native_unit_of_measurement=UnitOfInformation.GIGABYTES,
+        suggested_display_precision=2,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fnc=lambda state: state.free_space,
+        exists_fnc=lambda state: state.free_space is not None,
+        protocols=HTTP_ONLY,
+    ),
+    FlashforgeSensorEntityDescription(
+        key="auto_shutdown",
+        icon="mdi:power-sleep",
+        device_class=SensorDeviceClass.ENUM,
+        options=["on", "off"],
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fnc=lambda state: (
+            None
+            if state.auto_shutdown is None
+            else ("on" if state.auto_shutdown else "off")
+        ),
+        exists_fnc=lambda state: state.auto_shutdown is not None,
+        attrs_fnc=lambda state: {"minutes": state.auto_shutdown_time},
+        protocols=HTTP_ONLY,
+    ),
+    FlashforgeSensorEntityDescription(
+        key="tvoc",
+        icon="mdi:air-filter",
+        state_class=SensorStateClass.MEASUREMENT,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        value_fnc=lambda state: state.tvoc,
+        exists_fnc=lambda state: state.tvoc is not None,
+        protocols=HTTP_ONLY,
+    ),
+    _fan("cooling_fan"),
+    _fan("cooling_fan_left"),
+    _fan("chamber_fan"),
+    _position("x", 0),
+    _position("y", 1),
+    _position("z", 2),
 )
 TEMP_SENSORS: tuple[FlashforgeTempSensorEntityDescription, ...] = (
     FlashforgeTempSensorEntityDescription(
@@ -156,6 +357,7 @@ async def async_setup_entry(
         FlashForgeSensor(coordinator, description)
         for description in SENSORS
         if protocol in description.protocols
+        and description.exists_fnc(coordinator.data)
     )
     entities.extend(
         FlashForgeMaterialSlotSensor(coordinator, slot.slot_id)
@@ -198,6 +400,13 @@ class FlashForgeSensor(FlashForgeBaseSensor):
     def native_value(self) -> str | int | float | None:
         """Return sensor state."""
         return self.entity_description.value_fnc(self.coordinator.data)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        """Return extra details of the reading, if the sensor has any."""
+        if self.entity_description.attrs_fnc is None:
+            return None
+        return self.entity_description.attrs_fnc(self.coordinator.data)
 
 
 class FlashForgeTempSensor(FlashForgeBaseSensor):

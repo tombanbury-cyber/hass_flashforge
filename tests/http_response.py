@@ -129,6 +129,144 @@ DETAIL_AD5X = {
     },
 }
 
+# Real AD5X (firmware 3.1.8) /detail replies captured during and right after
+# a print from slot 2 (red PLA). Private fields are replaced.
+_SLOTS_CAPTURED = [
+    {
+        "hasFilament": True,
+        "materialColor": "#F98D33",
+        "materialName": "PLA",
+        "slotId": 1,
+    },
+    {
+        "hasFilament": True,
+        "materialColor": "#F72224",
+        "materialName": "PLA",
+        "slotId": 2,
+    },
+    {
+        "hasFilament": True,
+        "materialColor": "#FEF043",
+        "materialName": "PLA",
+        "slotId": 3,
+    },
+    {
+        "hasFilament": True,
+        "materialColor": "#75D9F3",
+        "materialName": "PLA",
+        "slotId": 4,
+    },
+]
+_PRIVATE = {
+    "cameraStreamUrl": f"http://{HOST}:8080/?action=stream",
+    "flashRegisterCode": "",
+    "ipAddr": HOST,
+    "macAddr": "88:A9:A7:00:00:01",
+    "polarRegisterCode": "",
+    "printFileThumbUrl": f"http://{HOST}:8898/getThum",
+}
+DETAIL_AD5X_PRINTING = {
+    "code": 0,
+    "message": "Success",
+    "detail": {
+        **_PRIVATE,
+        "autoShutdown": "close",
+        "autoShutdownTime": 30,
+        "camera": 1,
+        "chamberFanSpeed": 0,
+        "chamberTargetTemp": 0,
+        "chamberTemp": 0,
+        "clearFanStatus": "open",
+        "coolingFanLeftSpeed": 0,
+        "coolingFanSpeed": 0,
+        "coordinate": [104.47799682617188, 96.95999908447266, 9.319999694824219],
+        "cumulativeFilament": 2184.791015625,
+        "cumulativePrintTime": 17964,
+        "currentPrintSpeed": 95,
+        "doorStatus": "close",
+        "errorCode": "",
+        "estimatedLeftLen": 0,
+        "estimatedLeftWeight": 0.0,
+        "estimatedRightLen": 695.9451293945312,
+        "estimatedRightWeight": 6.380000114440918,
+        "estimatedTime": 836.9088578224182,
+        "externalFanStatus": "close",
+        "extrudeCtrl": 1,
+        "fillAmount": 15,
+        "firmwareVersion": "3.1.8-1.1.1",
+        "hasLeftFilament": False,
+        "hasMatlStation": True,
+        "hasRightFilament": True,
+        "indepMatlInfo": {
+            "materialColor": "",
+            "materialName": "?",
+            "stateAction": 4,
+            "stateStep": 0,
+        },
+        "internalFanStatus": "close",
+        "leftFilamentType": "",
+        "leftTargetTemp": 0,
+        "leftTemp": 0,
+        "lightStatus": "open",
+        "location": "Group A",
+        "matlStationInfo": {
+            "currentLoadSlot": 2,
+            "currentSlot": 2,
+            "slotCnt": 4,
+            "slotInfos": _SLOTS_CAPTURED,
+            "stateAction": 4,
+            "stateStep": 0,
+        },
+        "measure": "220X220X220",
+        "moveCtrl": 1,
+        "name": "AD5X",
+        "nozzleCnt": 1,
+        "nozzleModel": "0.4mm",
+        "nozzleStyle": 0,
+        "pid": 38,
+        "platTargetTemp": 55.0,
+        "platTemp": 54.86000061035156,
+        "printDuration": 416,
+        "printFileName": "calicat.3mf",
+        "printLayer": 59,
+        "printProgress": 0.3601614236831665,
+        "printSpeedAdjust": 100,
+        "remainingDiskSpace": 4.688198089599609,
+        "rightFilamentType": "PLA",
+        "rightTargetTemp": 220.0,
+        "rightTemp": 220.22000122070312,
+        "status": "printing",
+        "targetPrintLayer": 216,
+        "tvoc": 0,
+        "zAxisCompensation": 0.03999999910593033,
+    },
+}
+DETAIL_AD5X_FINISHED = deepcopy(DETAIL_AD5X_PRINTING)
+DETAIL_AD5X_FINISHED["detail"].update(
+    {
+        "coordinate": [10000.0, 10000.0, 10000.0],
+        "cumulativeFilament": 2186.256103515625,
+        "cumulativePrintTime": 17979,
+        "currentPrintSpeed": 20,
+        "estimatedRightLen": 2138.39697265625,
+        "estimatedTime": 0.0,
+        "hasRightFilament": False,
+        "platTargetTemp": 0.0,
+        "platTemp": 43.04999923706055,
+        "printDuration": 1296,
+        "printLayer": 216,
+        "printProgress": 1.0,
+        "remainingDiskSpace": 4.693778991699219,
+        "rightTargetTemp": 0.0,
+        "rightTemp": 37.150001525878906,
+        "status": "completed",
+    }
+)
+DETAIL_AD5X_FINISHED["detail"]["indepMatlInfo"]["stateAction"] = 0
+DETAIL_AD5X_FINISHED["detail"]["matlStationInfo"].update(
+    {"currentLoadSlot": 0, "currentSlot": 0, "stateAction": 0}
+)
+
 # The /product reply of the same AD5X. It has no chamber heater or fans.
 PRODUCT_AD5X = {
     "code": 0,

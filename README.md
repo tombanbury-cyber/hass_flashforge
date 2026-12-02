@@ -40,7 +40,16 @@ These printers have a newer HTTP API (port 8898) next to the older protocol on p
 
 - time remaining, print duration, door state and error code sensors
 - chamber temperature on printers that have one
-- one sensor per material station slot on the AD5X (material, with the colour as an attribute)
+- one sensor per material station slot on the AD5X (material, with the colour and whether it is in use as attributes)
+- active slot and active material sensors, showing which slot is printing and its material and colour
+- filament used so far and the job's filament weight
+- lifetime filament used and lifetime print time
+- print speed, speed factor and infill
+- diagnostic sensors for nozzle size, Z offset, free storage and auto shutdown
+- fan speeds, the print head position and the air quality (TVOC) reading, created but disabled until you enable them
+- the print's thumbnail URL as an attribute of the File sensor
+
+To see everything the printer reports, including fields without a sensor, open the printer's device page and choose **Download diagnostics**. Private fields such as the serial number, check code, IP and MAC address are removed.
 - a "Clear platform" button, which tells the printer the build plate is empty after a print
 
 Leave the check code empty to keep using the older protocol. To switch a printer that is already set up, open the integration, choose **Reconfigure** on the printer and enter the check code. Its entities are kept. If the check code changes later, Home Assistant asks for the new one.
