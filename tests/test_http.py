@@ -1,5 +1,6 @@
 """Tests for printers that use the HTTP API on port 8898."""
 
+from copy import deepcopy
 from unittest.mock import MagicMock
 
 import pytest
@@ -25,6 +26,9 @@ from custom_components.flashforge.const import (
     PROTOCOL_HTTP,
     PROTOCOL_LEGACY,
 )
+from custom_components.flashforge.diagnostics import (
+    async_get_config_entry_diagnostics,
+)
 from custom_components.flashforge.printer import parse_detail
 
 from . import init_integration
@@ -32,6 +36,8 @@ from .http_response import (
     BASE_URL,
     CHECK_CODE,
     DETAIL_5M_PRO,
+    DETAIL_AD5X_FINISHED,
+    DETAIL_AD5X_PRINTING,
     GCODE_LIST_5M,
     GCODE_LIST_AD5X,
     HOST,
@@ -116,6 +122,12 @@ async def test_http_sensors(
         "sensor.ad5x_error_code": "unknown",
         "sensor.ad5x_material_slot_1": "PLA",
         "sensor.ad5x_material_slot_2": "empty",
+        "sensor.ad5x_active_slot": "1",
+        "sensor.ad5x_active_material": "PLA",
+        "sensor.ad5x_total_filament_used": "2184.14",
+        "sensor.ad5x_total_print_time": "299.3",
+        "sensor.ad5x_nozzle_size": "0.4mm",
+        "sensor.ad5x_auto_shutdown": "off",
         "light.ad5x_light": "on",
         "select.ad5x_file_list": "benchy.gcode",
     }
@@ -132,6 +144,13 @@ async def test_http_sensors(
     assert slot.attributes["active"] is True
     assert hass.states.get("sensor.ad5x_material_slot_3").attributes["active"] is False
     assert hass.states.get("sensor.ad5x_material_slot_4").state == "PLA"
+    active = hass.states.get("sensor.ad5x_active_material")
+    assert active.attributes["color"] == "#F98D33"
+    assert active.attributes["slot"] == 1
+    # Rarely useful sensors are created, but disabled until the user wants them.
+    for entity_id in ("sensor.ad5x_cooling_fan", "sensor.ad5x_position_x"):
+        assert hass.states.get(entity_id) is None, entity_id
+        assert er.async_get(hass).async_get(entity_id).disabled_by is not None
     files = hass.states.get("select.ad5x_file_list")
     assert files.attributes["options"] == ["benchy.gcode", "cube.3mf"]
 
@@ -257,6 +276,120 @@ def test_parse_5m_pro_detail():
     assert state.light_on is False
     assert state.door == "open"
     assert state.material_slots == []
+
+
+def test_parse_ad5x_detail_while_printing():
+    """A real AD5X reading mid-print, printing red PLA from slot 2."""
+    state = parse_detail(DETAIL_AD5X_PRINTING["detail"])
+    assert state.status == "PRINTING"
+    assert state.active_slot == 2
+    assert state.active_material == "PLA"
+    assert state.active_color == "#F72224"
+    assert [slot.active for slot in state.material_slots] == [
+        False,
+        True,
+        False,
+        False,
+    ]
+    assert state.job_filament_length == 695.95
+    assert state.job_filament_weight == 6.38
+    assert state.total_filament == 2184.79
+    assert state.total_print_time == 17964
+    assert state.print_speed == 95
+    assert state.speed_adjust == 100
+    assert state.infill == 15
+    assert state.filament_detected is True
+    assert state.z_offset == 0.04
+    assert state.nozzle_size == "0.4mm"
+    assert state.free_space == 4.69
+    assert state.position == (104.48, 96.96, 9.32)
+    assert state.fans == {"cooling_fan": 0, "cooling_fan_left": 0, "chamber_fan": 0}
+    assert state.auto_shutdown is False
+    assert state.auto_shutdown_time == 30
+    assert state.thumbnail_url == f"http://{HOST}:8898/getThum"
+
+
+def test_parse_ad5x_detail_after_print():
+    """After a print the AD5X reports slot 0 and an unknown position."""
+    state = parse_detail(DETAIL_AD5X_FINISHED["detail"])
+    assert state.status == "COMPLETED"
+    assert state.progress == 100
+    assert state.active_slot is None
+    # No slot is active, so fall back to the nozzle's filament type.
+    assert state.active_material == "PLA"
+    assert state.active_color is None
+    assert not any(slot.active for slot in state.material_slots)
+    assert state.job_filament_length == 2138.4
+    assert state.position == (None, None, None)
+    assert state.time_remaining == 0
+
+
+def test_parse_5m_without_material_station():
+    """Printers without a station describe their single spool."""
+    reply = deepcopy(DETAIL_5M_PRO["detail"])
+    reply["hasMatlStation"] = False
+    reply["indepMatlInfo"] = {"materialName": "PETG", "materialColor": "#ffffff"}
+    state = parse_detail(reply)
+    assert state.active_slot is None
+    assert state.active_material == "PETG"
+    assert state.active_color == "#FFFFFF"
+    assert state.position is None
+    assert state.fans == {}
+
+
+@pytest.mark.asyncio
+async def test_http_sensors_while_printing(
+    enable_custom_integrations,
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+):
+    """The real mid-print reply shows the active slot and filament used."""
+    mock_printer(aioclient_mock, detail_reply=deepcopy(DETAIL_AD5X_PRINTING))
+    await init_http_integration(hass)
+
+    expected = {
+        "sensor.ad5x_active_slot": "2",
+        "sensor.ad5x_active_material": "PLA",
+        "sensor.ad5x_job_filament_used": "0.69595",
+        "sensor.ad5x_job_filament_weight": "6.38",
+        "sensor.ad5x_print_speed": "95",
+        "sensor.ad5x_speed_factor": "100.0",
+        "sensor.ad5x_infill": "15",
+        "sensor.ad5x_z_offset": "0.04",
+        "sensor.ad5x_free_space": "4.69",
+    }
+    for entity_id, value in expected.items():
+        assert hass.states.get(entity_id) is not None, entity_id
+        assert hass.states.get(entity_id).state == value, entity_id
+    active = hass.states.get("sensor.ad5x_active_material")
+    assert active.attributes["color"] == "#F72224"
+    assert active.attributes["slot"] == 2
+    assert active.attributes["filament_detected"] is True
+    assert hass.states.get("sensor.ad5x_material_slot_2").attributes["active"] is True
+    assert hass.states.get("sensor.ad5x_file").attributes["thumbnail_url"]
+
+
+@pytest.mark.asyncio
+async def test_http_diagnostics(
+    enable_custom_integrations,
+    hass: HomeAssistant,
+    aioclient_mock: AiohttpClientMocker,
+):
+    """Diagnostics include the raw reply, without private fields."""
+    mock_printer(aioclient_mock, detail_reply=deepcopy(DETAIL_AD5X_PRINTING))
+    entry = await init_http_integration(hass)
+
+    data = await async_get_config_entry_diagnostics(hass, entry)
+    assert data["detail"]["matlStationInfo"]["currentSlot"] == 2
+    assert data["detail"]["fillAmount"] == 15
+    assert data["detail"]["macAddr"] == "**REDACTED**"
+    assert data["detail"]["ipAddr"] == "**REDACTED**"
+    assert data["entry"][CONF_CHECK_CODE] == "**REDACTED**"
+    assert data["entry"][CONF_SERIAL_NUMBER] == "**REDACTED**"
+    assert data["product"]["lightCtrlState"] == 1
+    assert data["state"]["active_slot"] == 2
+    assert CHECK_CODE not in str(data)
+    assert SERIAL not in str(data)
 
 
 def test_parse_idle_ad5x_detail():
