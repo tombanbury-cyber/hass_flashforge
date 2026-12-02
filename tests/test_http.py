@@ -124,6 +124,11 @@ async def test_http_sensors(
         "sensor.ad5x_material_slot_2": "empty",
         "sensor.ad5x_active_slot": "1",
         "sensor.ad5x_active_material": "PLA",
+        "sensor.ad5x_material_slot_1_colour": "#F98D33",
+        "sensor.ad5x_material_slot_2_colour": "unknown",
+        "sensor.ad5x_material_slot_3_colour": "#FEF043",
+        "sensor.ad5x_material_slot_4_colour": "#75D9F3",
+        "sensor.ad5x_active_colour": "#F98D33",
         "sensor.ad5x_total_filament_used": "2184.14",
         "sensor.ad5x_total_print_time": "299.3",
         "sensor.ad5x_nozzle_size": "0.4mm",
@@ -147,6 +152,18 @@ async def test_http_sensors(
     active = hass.states.get("sensor.ad5x_active_material")
     assert active.attributes["color"] == "#F98D33"
     assert active.attributes["slot"] == 1
+    # The colour sensors sit beside the attributes, which stay as they were.
+    colour = hass.states.get("sensor.ad5x_material_slot_1_colour")
+    assert colour.attributes["material"] == "PLA"
+    assert colour.attributes["active"] is True
+    assert colour.attributes["icon"] == "mdi:palette"
+    assert (
+        hass.states.get("sensor.ad5x_material_slot_2_colour").attributes["material"]
+        is None
+    )
+    active_colour = hass.states.get("sensor.ad5x_active_colour")
+    assert active_colour.attributes["material"] == "PLA"
+    assert active_colour.attributes["slot"] == 1
     # Rarely useful sensors are created, but disabled until the user wants them.
     for entity_id in ("sensor.ad5x_cooling_fan", "sensor.ad5x_position_x"):
         assert hass.states.get(entity_id) is None, entity_id
@@ -350,6 +367,7 @@ async def test_http_sensors_while_printing(
     expected = {
         "sensor.ad5x_active_slot": "2",
         "sensor.ad5x_active_material": "PLA",
+        "sensor.ad5x_active_colour": "#F72224",
         "sensor.ad5x_job_filament_used": "0.69595",
         "sensor.ad5x_job_filament_weight": "6.38",
         "sensor.ad5x_print_speed": "95",
