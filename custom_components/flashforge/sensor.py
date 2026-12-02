@@ -193,6 +193,16 @@ SENSORS: tuple[FlashforgeSensorEntityDescription, ...] = (
         protocols=HTTP_ONLY,
     ),
     FlashforgeSensorEntityDescription(
+        key="active_colour",
+        icon="mdi:palette",
+        value_fnc=lambda state: state.active_color,
+        attrs_fnc=lambda state: {
+            "material": state.active_material,
+            "slot": state.active_slot or None,
+        },
+        protocols=HTTP_ONLY,
+    ),
+    FlashforgeSensorEntityDescription(
         key="job_filament_used",
         icon="mdi:printer-3d-nozzle-outline",
         device_class=SensorDeviceClass.DISTANCE,
@@ -359,10 +369,9 @@ async def async_setup_entry(
         if protocol in description.protocols
         and description.exists_fnc(coordinator.data)
     )
-    entities.extend(
-        FlashForgeMaterialSlotSensor(coordinator, slot.slot_id)
-        for slot in coordinator.data.material_slots
-    )
+    for slot in coordinator.data.material_slots:
+        entities.append(FlashForgeMaterialSlotSensor(coordinator, slot.slot_id))
+        entities.append(FlashForgeMaterialSlotColourSensor(coordinator, slot.slot_id))
     async_add_entities(entities)
 
 
@@ -439,11 +448,13 @@ class FlashForgeMaterialSlotSensor(FlashForgeBaseSensor):
 
     _attr_icon = "mdi:printer-3d-nozzle"
 
+    _key_suffix = ""
+
     def __init__(
         self, coordinator: FlashForgeDataUpdateCoordinator, slot_id: int
     ) -> None:
         """Initialize."""
-        super().__init__(coordinator, f"material_slot_{slot_id}")
+        super().__init__(coordinator, f"material_slot_{slot_id}{self._key_suffix}")
         self.slot_id = slot_id
 
     def _slot(self) -> MaterialSlot | None:
@@ -471,5 +482,31 @@ class FlashForgeMaterialSlotSensor(FlashForgeBaseSensor):
         return {
             "color": slot.color,
             "has_filament": slot.has_filament,
+            "active": slot.active,
+        }
+
+
+class FlashForgeMaterialSlotColourSensor(FlashForgeMaterialSlotSensor):
+    """The colour of the filament loaded in one slot, as #RRGGBB."""
+
+    _attr_icon = "mdi:palette"
+    _key_suffix = "_colour"
+
+    @property
+    def native_value(self) -> str | None:
+        """Return the colour, or nothing when the slot is empty."""
+        slot = self._slot()
+        if slot is None or not slot.has_filament:
+            return None
+        return slot.color
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any] | None:
+        """Return the material and whether the slot is in use."""
+        slot = self._slot()
+        if slot is None:
+            return None
+        return {
+            "material": slot.material if slot.has_filament else None,
             "active": slot.active,
         }

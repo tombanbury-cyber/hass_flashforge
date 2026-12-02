@@ -42,6 +42,7 @@ These printers have a newer HTTP API (port 8898) next to the older protocol on p
 - chamber temperature on printers that have one
 - one sensor per material station slot on the AD5X (material, with the colour and whether it is in use as attributes)
 - active slot and active material sensors, showing which slot is printing and its material and colour
+- colour sensors for each material station slot and for the active filament, so the hex colour (for example `#F98D33`) shows on the device page
 - filament used so far and the job's filament weight
 - lifetime filament used and lifetime print time
 - print speed, speed factor and infill
